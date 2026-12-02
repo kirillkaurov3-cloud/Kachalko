@@ -1,8 +1,10 @@
 import {
   addDays, clampDate, EMPTY_DAY, FIRST_DAY, FOOD, foodCounts, LAST_DAY,
-  localDate, monthStart, schedule, shiftMonth, SLEEP_GOAL, validDay, weekStart,
+  localDate, monthStart, schedule, shiftMonth, SLEEP_GOAL, validDay, WEIGH_IN_DAY, weekStart,
 } from './calendar.js';
+import { drawWeight } from './chart.js';
 import { icon } from './icons.js';
+import { statistics } from './statistics.js';
 import { readDays, saveDay, STORAGE_KEY } from './storage.js';
 
 const app = document.querySelector('#app');
@@ -11,7 +13,7 @@ const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const today = localDate();
 const initialDate = clampDate(today);
 const state = {
-  today, view: 'week', anchor: initialDate, selected: initialDate, days: initialDays(),
+  today, view: 'week', anchor: initialDate, selected: initialDate, days: initialDays(), mealsBefore: null,
 };
 
 function initialDays() {
@@ -177,7 +179,56 @@ function calendarPage() {
   return `<div class="dashboard"><div class="calendar-column">${calendarGrid()}${weekPlan()}</div>${dayDetails()}</div>`;
 }
 
+function metric(title, value, iconName, tone, note = '') {
+  return `<article class="panel metric"><span class="section-icon tone-${tone}">${icon(iconName)}</span>
+    <h2>${title}</h2><strong>${value}</strong>${note ? `<p>${note}</p>` : ''}</article>`;
+}
+
+function weightChart(weights) {
+  const last = weights.at(-1);
+  return `<section class="panel stats-panel">
+    <div class="panel-title"><span class="section-icon tone-weight">${icon('scale')}</span><div><h2>Вес</h2><p>Контрольный замер ${WEIGH_IN_DAY}-го числа каждого месяца</p></div></div>
+    ${last ? `<div class="weight-summary"><strong>${last.value.toLocaleString('ru-RU')} <small>кг</small></strong><span>${longDate(last.date)} · последний замер</span></div>
+      <canvas id="weight-chart" aria-hidden="true"></canvas>
+      <ul class="weight-values" aria-label="Контрольные замеры">${weights.map(({date, value}) =>
+        `<li><span>${compactDate(date)}</span><strong>${value.toLocaleString('ru-RU')} кг</strong></li>`).join('')}</ul>`
+      : '<p class="empty-note">График появится после первого замера.</p>'}
+  </section>`;
+}
+
+function foodChart(result) {
+  const {meals, fullMeals} = result;
+  const end = state.mealsBefore === null ? meals.length : Math.min(state.mealsBefore, meals.length);
+  const start = Math.max(0, end - 7);
+  const rows = meals.slice(start, end);
+  const percent = meals.length ? Math.round(fullMeals / meals.length * 100) : null;
+  return `<section class="panel stats-panel">
+    <div class="panel-title"><span class="section-icon tone-food">${icon('food')}</span><div><h2>Питание</h2><p>Основные приёмы и перекусы по дням</p></div></div>
+    ${percent === null ? '' : `<div class="weight-summary"><strong>${percent}%</strong><span>${fullMeals} из ${meals.length} дней с четырьмя основными приёмами</span></div>`}
+    ${rows.length ? `<div class="meals-chart-toolbar"><strong>${compactDate(rows[0].date)} — ${compactDate(rows.at(-1).date)}</strong>
+      <div class="step-controls"><button class="icon-button" data-action="meal-step" data-value="${start}" data-focus="meals-prev" aria-label="Более ранние дни" ${!start ? 'disabled' : ''}>${icon('prev')}</button>
+        <button class="icon-button" data-action="meal-step" data-value="${end + 7}" data-focus="meals-next" aria-label="Более поздние дни" ${end === meals.length ? 'disabled' : ''}>${icon('next')}</button></div></div>
+      <div class="legend"><span class="tone-train"><i></i>Основные</span><span class="tone-weight"><i></i>Перекусы</span></div>
+      <div class="meal-bars">${rows.map(({date, main, snacks}) => `<div class="meal-bar-row">
+        <span>${compactDate(date)}</span><div class="meal-bar" aria-hidden="true"><i class="main-bar points-${main}"></i><i class="snack-bar points-${snacks}"></i></div>
+        <span aria-label="Основных ${main}, перекусов ${snacks}">${main} + ${snacks}</span>
+      </div>`).join('')}</div>` : '<p class="empty-note">Здесь появятся отметки о питании по дням.</p>'}
+  </section>`;
+}
+
+function statsPage(result) {
+  const sleep = result.averageSleep === null ? '—' : Math.floor(result.averageSleep / 60) + ' ч ' + result.averageSleep % 60 + ' мин';
+  return `<div class="metrics">
+    ${metric('Сон в среднем', sleep, 'rest', 'rest', 'По сохранённым записям')}
+    ${metric('Дней со сном от 8 ч', result.enoughSleep, 'rest', 'train', 'Дней с указанным сном — ' + result.sleepCount)}
+  </div><div class="stats-grid">${weightChart(result.weights)}${foodChart(result)}</div>`;
+}
+
+let chartObserver;
 function render() {
+  chartObserver?.disconnect();
+  const statsTab = location.hash === '#stats';
+  const result = statsTab ? statistics(state.days, localDate()) : null;
   const focused = document.activeElement?.dataset.focus;
   app.innerHTML = `<header class="topbar"><div class="shell topbar-inner">
     <div class="brand"><span class="brand-mark">${icon('calendar')}</span><span>Режим <strong>до ОГЭ</strong></span></div>
@@ -185,13 +236,28 @@ function render() {
   </div></header>
   <main class="shell main-shell">
     <section class="page-heading">
-      <div><h1>Календарь</h1><p>Тренировки, питание, сон и вес</p></div>
+      <div>
+        <h1>${statsTab ? 'Моя статистика' : 'Календарь'}</h1>
+        <p>${statsTab ? 'Вес, питание и сон по твоим отметкам' : 'Тренировки, питание, сон и вес'}</p>
+      </div>
       <div class="period">${icon('calendar')}<span>${compactDate(FIRST_DAY)} ${FIRST_DAY.slice(0, 4)} — ${compactDate(LAST_DAY)} ${LAST_DAY.slice(0, 4)}</span></div>
     </section>
-    ${calendarPage()}
+    <nav class="section-tabs" aria-label="Разделы календаря">
+      <a href="#calendar" data-focus="calendar-tab" ${statsTab ? '' : 'aria-current="page"'}>${icon('calendar')} Календарь</a>
+      <a href="#stats" data-focus="stats-tab" ${statsTab ? 'aria-current="page"' : ''}>${icon('chart')} Статистика</a>
+    </nav>
+    ${statsTab ? statsPage(result) : calendarPage()}
     <p class="storage-note">Отметки сохраняются в этом браузере.</p>
   </main>`;
   if (focused) app.querySelector('[data-focus="' + CSS.escape(focused) + '"]')?.focus({preventScroll: true});
+
+  const canvas = app.querySelector('#weight-chart');
+  if (canvas) {
+    const draw = () => drawWeight(canvas, result.weights, compactDate);
+    chartObserver = new ResizeObserver(draw);
+    chartObserver.observe(canvas);
+    draw();
+  }
 }
 
 let noticeTimeout;
@@ -250,6 +316,7 @@ app.addEventListener('click', (event) => {
     state.view = value;
   }
   if (action === 'step') shiftPeriod(Number(value));
+  if (action === 'meal-step') state.mealsBefore = Number(value);
   render();
 });
 
@@ -279,6 +346,11 @@ app.addEventListener('submit', (event) => {
     if (value !== null && (value <= 0 || value > 1000)) return notify('Укажи вес больше 0 и не более 1000 кг.', true);
     updateDay({weight: value}, value === null ? 'Запись о весе удалена.' : 'Вес сохранён.');
   }
+});
+
+window.addEventListener('hashchange', () => {
+  render();
+  window.scrollTo(0, 0);
 });
 
 window.addEventListener('storage', (event) => {
