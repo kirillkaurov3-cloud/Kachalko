@@ -1,7 +1,6 @@
 export const FIRST_DAY = '2026-12-04';
 export const LAST_DAY = '2027-06-30';
 export const SLEEP_GOAL = 480;
-export const DEFAULT_REMINDERS = { enabled: false, start: 9, end: 21, timezone: 'Asia/Yekaterinburg' };
 export const TRAININGS = [
   { main: 'Трицепс и спина', extra: 'Пресс' },
   { main: 'Грудь и бицепс', extra: 'Плечи' },
@@ -54,19 +53,16 @@ export function schedule(date) {
   };
 }
 
-export function dateParts(instant, timezone) {
-  const parts = new Intl.DateTimeFormat('sv-SE', {
-    timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(instant);
-  const fields = Object.fromEntries(parts.map(({type, value}) => [type, value]));
-  return { date: [fields.year, fields.month, fields.day].join('-'), hour: Number(fields.hour), minute: Number(fields.minute) };
+export function clampDate(date) {
+  if (date < FIRST_DAY) return FIRST_DAY;
+  if (date > LAST_DAY) return LAST_DAY;
+  return date;
 }
 
-export function reminderHours({start, end}) {
-  const hours = [];
-  for (let hour = start; hour <= end; hour += 3) hours.push(hour);
-  return hours;
+export function localDate(date = new Date()) {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
 }
 
 export function foodCounts(day) {
@@ -74,34 +70,4 @@ export function foodCounts(day) {
   const main = counted.slice(0, 4).reduce((total, count) => total + count, 0);
   const snacks = counted[4] + counted[5];
   return { main, snacks, total: main + snacks };
-}
-
-export function statistics(days, today) {
-  let completed = 0;
-  let missed = 0;
-  let fullMeals = 0;
-  let sleepCount = 0;
-  let enoughSleep = 0;
-  let sleepMinutes = 0;
-  const meals = [];
-  const weights = [];
-  for (let date = FIRST_DAY; date <= LAST_DAY && date <= today; date = addDays(date, 1)) {
-    const day = days[date] ?? EMPTY_DAY;
-    const { training, weighIn } = schedule(date);
-    if (training && day.completed) completed++;
-    if (training && !day.completed && date < today) missed++;
-    const {main, snacks} = foodCounts(day);
-    meals.push({date, main, snacks});
-    if (main === 4) fullMeals++;
-    if (Number.isInteger(day.sleep)) {
-      sleepCount++;
-      sleepMinutes += day.sleep;
-      if (day.sleep >= SLEEP_GOAL) enoughSleep++;
-    }
-    if (weighIn && typeof day.weight === 'number') weights.push({date, value: day.weight});
-  }
-  return {
-    completed, missed, fullMeals, meals, weights, enoughSleep, sleepCount,
-    averageSleep: sleepCount ? Math.round(sleepMinutes / sleepCount) : null,
-  };
 }

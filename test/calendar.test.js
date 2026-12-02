@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addDays, FIRST_DAY, LAST_DAY, reminderHours, schedule, statistics, validDay } from '../src/calendar.js';
-import { dueSlot } from '../src/push.js';
+import { addDays, clampDate, FIRST_DAY, foodCounts, LAST_DAY, localDate, schedule, validDay } from '../src/calendar.js';
 
 test('calendar covers the agreed dates and alternates without resets', () => {
   assert.equal(FIRST_DAY, '2026-12-04');
@@ -32,28 +31,9 @@ test('calendar covers the agreed dates and alternates without resets', () => {
   assert.equal(schedule('2027-07-01'), null);
 });
 
-test('statistics count elapsed misses and separate meals and snacks', () => {
-  const days = {
-    '2026-12-04': {completed: true, breakfast: true, lunch: true, dinner: true, meal4: true, snack2: true, sleep: 481, weight: 67.5},
-    '2026-12-05': {sleep: 390, snack1: true},
-  };
-  const output = statistics(days, '2026-12-08');
-  assert.equal(output.completed, 1);
-  assert.equal(output.missed, 1);
-  assert.equal(output.fullMeals, 1);
-  assert.equal(output.meals.length, 5);
-  assert.deepEqual(output.meals[0], {date: '2026-12-04', main: 4, snacks: 1});
-  assert.deepEqual(output.weights, [{date: '2026-12-04', value: 67.5}]);
-  assert.equal(output.averageSleep, 436);
-  assert.equal(output.enoughSleep, 1);
-  assert.equal(output.sleepCount, 2);
-});
-
-test('default reminder times and local time windows', () => {
-  const profile = {start: 9, end: 21, timezone: 'Asia/Yekaterinburg'};
-  assert.deepEqual(reminderHours(profile), [9, 12, 15, 18, 21]);
-  assert.equal(dueSlot(profile, new Date('2026-12-04T04:00:00Z')), '2026-12-04T09:00');
-  assert.equal(dueSlot(profile, new Date('2026-12-04T16:30:00Z')), '2026-12-04T21:00');
-  assert.equal(dueSlot(profile, new Date('2026-12-04T17:00:00Z')), null);
-  assert.equal(dueSlot(profile, new Date('2027-07-01T04:00:00Z')), null);
+test('calendar positioning and meal counts follow the local diary', () => {
+  assert.equal(clampDate('2026-12-02'), FIRST_DAY);
+  assert.equal(clampDate('2027-07-01'), LAST_DAY);
+  assert.equal(localDate(new Date(2027, 0, 9, 23, 45)), '2027-01-09');
+  assert.deepEqual(foodCounts({breakfast: true, lunch: true, snack2: true, meal4: false}), {main: 2, snacks: 1, total: 3});
 });
