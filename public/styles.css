@@ -176,3 +176,8 @@ a { color: inherit; text-decoration: none; }
   .day-cell, .week-grid .day-cell { padding-inline: .17rem; }
   .inline-check { font-size: .81rem; }
 }
+
+.widget-link { white-space: nowrap; }
+@media (max-width: 355px) {
+  .widget-link { padding-inline: .5rem; font-size: .79rem; }
+}

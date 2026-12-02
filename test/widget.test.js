@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import test from 'node:test';
+import {runInNewContext} from 'node:vm';
+import {addDays, FIRST_DAY, LAST_DAY, schedule, TRAININGS, WEIGH_IN_DAY} from '../src/calendar.js';
+
+const site = 'https://calendar.test/Kachalko/';
+const template = await readFile(new URL('../widget/scriptable.txt', import.meta.url), 'utf8');
+const source = template.replace('/* calendar data */ null', JSON.stringify({
+  site, firstDay: FIRST_DAY, lastDay: LAST_DAY, trainings: TRAININGS, weighInDay: WEIGH_IN_DAY,
+}));
+
+async function preview(date, widgetFamily) {
+  const values = [];
+  let widget;
+  class Stack {
+    addStack() { return new Stack(); }
+    addText(value) { values.push(value); return {}; }
+    addImage() { return {}; }
+    addSpacer() {}
+    setPadding() {}
+    layoutVertically() {}
+    topAlignContent() {}
+    centerAlignContent() {}
+  }
+  class LocalDate extends Date {
+    constructor(...args) { super(...(args.length ? args : [date + 'T12:00:00'])); }
+  }
+  const Style = class {};
+  const font = () => ({});
+  await runInNewContext('(async () => { ' + source + '\n})()', {
+    Date: LocalDate,
+    ListWidget: Stack,
+    LinearGradient: Style,
+    Color: Style,
+    Point: Style,
+    Size: Style,
+    Font: {boldSystemFont: font, semiboldSystemFont: font, mediumSystemFont: font},
+    SFSymbol: {named: () => ({image: {}})},
+    Script: {setWidget: (value) => { widget = value; }, complete() {}},
+    config: {runsInWidget: true, widgetFamily},
+  });
+  assert.equal(widget.url, site);
+  assert.equal(widget.refreshAfterDate.getHours(), 0);
+  assert.equal(widget.refreshAfterDate.getMinutes(), 1);
+  return values;
+}
+
+test('small and medium widgets use the same workout and weighing dates as the calendar', async () => {
+  for (const date of ['2026-12-04', '2026-12-05', '2027-01-04', '2027-03-08', LAST_DAY]) {
+    const plan = schedule(date);
+    const small = await preview(date, 'small');
+    assert.equal(small.includes(plan.training ? 'Зал' : 'Отдых'), true);
+    assert.equal(small.includes('Контроль веса'), plan.weighIn);
+    if (plan.training) assert.equal(small.includes(plan.training.main), true);
+    const next = schedule(addDays(date, plan.training ? 2 : 1))?.training;
+    const medium = await preview(date, 'medium');
+    assert.equal(medium.some(line => line.startsWith('Следующая · ')), Boolean(next));
+    if (next) assert.equal(medium.includes(next.main), true);
+  }
+  assert.equal((await preview(addDays(FIRST_DAY, -1), 'small')).includes('Скоро старт'), true);
+  assert.equal((await preview(addDays(LAST_DAY, 1), 'small')).includes('Финиш'), true);
+});

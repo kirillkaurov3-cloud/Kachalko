@@ -1,6 +1,7 @@
 export const FIRST_DAY = '2026-12-04';
 export const LAST_DAY = '2027-06-30';
 export const SLEEP_GOAL = 480;
+export const WEIGH_IN_DAY = 4;
 export const TRAININGS = [
   { main: 'Трицепс и спина', extra: 'Пресс' },
   { main: 'Грудь и бицепс', extra: 'Плечи' },
@@ -49,7 +50,7 @@ export function schedule(date) {
   const offset = (dayMs(date) - dayMs(FIRST_DAY)) / DAY;
   return {
     training: offset % 2 === 0 ? TRAININGS[(offset / 2) % TRAININGS.length] : null,
-    weighIn: date.endsWith('-04'),
+    weighIn: Number(date.slice(-2)) === WEIGH_IN_DAY,
   };
 }
 

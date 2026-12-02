@@ -181,6 +181,7 @@ function render() {
   const focused = document.activeElement?.dataset.focus;
   app.innerHTML = `<header class="topbar"><div class="shell topbar-inner">
     <div class="brand"><span class="brand-mark">${icon('calendar')}</span><span>Режим <strong>до ОГЭ</strong></span></div>
+    <a class="soft-button widget-link" href="./widget/">Виджет iPhone</a>
   </div></header>
   <main class="shell main-shell">
     <section class="page-heading">

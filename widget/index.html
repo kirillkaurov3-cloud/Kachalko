@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111514">
+  <title>Виджет для iPhone — Режим до ОГЭ</title>
+  <link rel="icon" href="../public/icon-192.png">
+  <link rel="stylesheet" href="../public/styles.css">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./setup.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="../"><img class="brand-mark" src="../public/icon-192.png" alt=""> <span>Режим <strong>до ОГЭ</strong></span></a>
+      <a class="soft-button widget-link" href="../">К календарю</a>
+    </div>
+  </header>
+  <main class="shell main-shell">
+    <section class="page-heading">
+      <div>
+        <h1>Виджет для iPhone</h1>
+        <p>План на сегодня на экране «Домой». Нажми на виджет, чтобы открыть календарь.</p>
+      </div>
+    </section>
+    <div class="widget-setup">
+      <section class="widget-preview-panel" aria-label="Пример виджета">
+        <div class="widget-preview">
+          <div class="widget-preview-date"><span id="preview-date"></span><span id="preview-icon"></span></div>
+          <div class="widget-preview-body">
+            <div class="widget-preview-main">
+              <strong>Зал</strong>
+              <p id="preview-training"></p>
+              <span id="preview-extra"></span>
+            </div>
+            <div class="widget-preview-next">
+              <span id="preview-next-date"></span>
+              <p id="preview-next-training"></p>
+              <span id="preview-next-extra"></span>
+            </div>
+          </div>
+          <p class="widget-preview-note">Контроль веса</p>
+        </div>
+      </section>
+      <section class="panel setup-panel" aria-labelledby="setup-title">
+        <h2 id="setup-title">Установка</h2>
+        <ol class="setup-steps">
+          <li>Установи <a href="https://apps.apple.com/app/scriptable/id1405459188" target="_blank" rel="noopener">Scriptable из App Store</a>.</li>
+          <li>Скопируй код, в Scriptable нажми «+», вставь его в новый скрипт и назови «Режим до ОГЭ».</li>
+          <li>Удерживай пустое место на экране «Домой», добавь виджет Scriptable и выбери размер. В настройках виджета выбери скрипт «Режим до ОГЭ».</li>
+        </ol>
+        <div class="setup-actions">
+          <button class="soft-button copy-button" id="copy-code" disabled>Скопировать код</button>
+          <a class="soft-button" id="download-script" download="rezhim-do-oge.js" hidden>Скачать скрипт</a>
+        </div>
+        <p id="copy-status" class="copy-status" role="status" aria-live="polite"></p>
+        <textarea id="script-code" aria-label="Код виджета" readonly hidden></textarea>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

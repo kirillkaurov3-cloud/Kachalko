@@ -1,0 +1,100 @@
+// Режим до ОГЭ — виджет для Scriptable.
+const calendar = /* calendar data */ null;
+const now = new Date();
+const dayMs = 86_400_000;
+const day = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+const first = Date.parse(calendar.firstDay + 'T00:00:00Z');
+const last = Date.parse(calendar.lastDay + 'T00:00:00Z');
+const offset = (day - first) / dayMs;
+const inRange = day >= first && day <= last;
+const training = inRange && offset % 2 === 0 ? calendar.trainings[offset / 2 % calendar.trainings.length] : null;
+const weighIn = inRange && now.getDate() === calendar.weighInDay;
+
+const nextDay = day < first ? first : day + (offset % 2 === 0 ? 2 : 1) * dayMs;
+const nextOffset = (nextDay - first) / dayMs;
+const nextTraining = nextDay <= last ? calendar.trainings[nextOffset / 2 % calendar.trainings.length] : null;
+const twoColumns = ['medium', 'large', 'extraLarge'].includes(config.widgetFamily) || !config.runsInWidget;
+
+const ink = new Color('#eef4e9');
+const muted = new Color('#b1bea9');
+const accent = new Color(training ? '#c8f46b' : '#a9bfdf');
+const weightColor = new Color('#dfbcfa');
+const monthNames = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+const weekNames = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+const shortDate = (time) => {
+  const date = new Date(time);
+  return date.getUTCDate() + ' ' + monthNames[date.getUTCMonth()];
+};
+
+const widget = new ListWidget();
+const gradient = new LinearGradient();
+gradient.colors = [new Color('#141a17'), new Color(training ? '#2b3d20' : '#24313a')];
+gradient.locations = [0, 1];
+gradient.startPoint = new Point(0, 1);
+gradient.endPoint = new Point(1, 0);
+widget.backgroundGradient = gradient;
+widget.setPadding(13, 14, 12, 14);
+widget.url = calendar.site;
+widget.refreshAfterDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 1);
+
+function text(stack, value, font, color, lines = 1) {
+  const item = stack.addText(value);
+  item.font = font;
+  item.textColor = color;
+  item.lineLimit = lines;
+  item.minimumScaleFactor = 0.72;
+  return item;
+}
+
+const header = widget.addStack();
+header.centerAlignContent();
+text(header, weekNames[now.getDay()] + ', ' + shortDate(day), Font.semiboldSystemFont(12), muted);
+header.addSpacer();
+const symbol = SFSymbol.named(training ? 'dumbbell.fill' : inRange ? 'moon.stars.fill' : 'calendar') || SFSymbol.named('calendar');
+if (symbol?.image) {
+  const image = header.addImage(symbol.image);
+  image.imageSize = new Size(17, 15);
+  image.tintColor = accent;
+}
+
+widget.addSpacer(7);
+const body = widget.addStack();
+body.topAlignContent();
+const main = body.addStack();
+main.layoutVertically();
+const heading = training ? 'Зал' : inRange ? 'Отдых' : day < first ? 'Скоро старт' : 'Финиш';
+text(main, heading, Font.boldSystemFont(24), accent);
+main.addSpacer(2);
+if (training) {
+  text(main, training.main, Font.semiboldSystemFont(13), ink, 2);
+  text(main, '+ ' + training.extra.toLowerCase(), Font.mediumSystemFont(12), muted);
+} else {
+  const detail = inRange ? 'Восстановление' : day < first ? 'Начинаем ' + shortDate(first) : 'План завершён';
+  text(main, detail, Font.mediumSystemFont(12), ink, 2);
+}
+if (twoColumns && nextTraining) {
+  body.addSpacer();
+  body.addSpacer(8);
+  const next = body.addStack();
+  next.layoutVertically();
+  next.setPadding(6, 8, 6, 8);
+  next.backgroundColor = new Color('#a9c49b', 0.15);
+  next.cornerRadius = 9;
+  text(next, 'Следующая · ' + shortDate(nextDay), Font.semiboldSystemFont(10), muted);
+  next.addSpacer(2);
+  text(next, nextTraining.main, Font.semiboldSystemFont(12), ink, 2);
+  text(next, '+ ' + nextTraining.extra.toLowerCase(), Font.mediumSystemFont(10), muted);
+}
+
+widget.addSpacer();
+if (weighIn) {
+  text(widget, 'Контроль веса', Font.semiboldSystemFont(11), weightColor);
+} else if (!twoColumns && nextTraining && !training && inRange) {
+  text(widget, 'Следующая · ' + shortDate(nextDay), Font.semiboldSystemFont(10), muted);
+} else {
+  text(widget, 'Открыть календарь', Font.semiboldSystemFont(10), muted);
+}
+
+Script.setWidget(widget);
+if (!config.runsInWidget) await widget.presentMedium();
+Script.complete();
