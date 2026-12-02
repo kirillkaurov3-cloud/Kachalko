@@ -106,7 +106,7 @@ function weekPlan() {
       const title = training ? training.main : 'Отдых';
       return `<button class="agenda-row ${isSelected ? 'active' : ''}" data-action="day" data-value="${date}" data-jump="true" data-focus="agenda-${date}" aria-pressed="${isSelected}">
         <span class="agenda-date"><strong>${Number(date.slice(-2))}</strong><span>${weekdays[(Date.parse(date) - Date.parse(start)) / 86_400_000]}</span></span>
-        <span class="agenda-copy"><strong>${title}</strong>${training ? `<span>+ ${training.extra.toLocaleLowerCase('ru')}</span>` : ''}</span>
+        <span class="agenda-copy"><strong>${title}</strong>${training?.extra ? `<span>+ ${training.extra.toLocaleLowerCase('ru')}</span>` : ''}</span>
         <span class="agenda-symbols">
           ${weighIn ? `<span class="section-icon tone-weight" title="Взвешивание">${icon('scale')}</span>` : ''}
           <span class="section-icon tone-${training ? 'train' : 'rest'}" title="${training ? 'Тренировка' : 'Отдых'}">${icon(training ? 'train' : 'rest')}</span>
@@ -131,7 +131,7 @@ function mealChecklist(day) {
 function trainingDetails(plan) {
   return `<section class="day-section">
     <div class="section-heading"><span class="section-icon tone-${plan.training ? 'train' : 'rest'}">${icon(plan.training ? 'train' : 'rest')}</span><h3>${plan.training ? 'Тренировка' : 'День отдыха'}</h3></div>
-    ${plan.training ? `<div class="training-details"><strong>${plan.training.main}</strong><span>+ ${plan.training.extra.toLocaleLowerCase('ru')}</span></div>` : ''}
+    ${plan.training ? `<div class="training-details"><strong>${plan.training.main}</strong>${plan.training.extra ? `<span>+ ${plan.training.extra.toLocaleLowerCase('ru')}</span>` : ''}</div>` : ''}
   </section>`;
 }
 

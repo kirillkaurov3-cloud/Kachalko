@@ -7,11 +7,11 @@ test('calendar covers the agreed dates and alternates without resets', () => {
   assert.equal(LAST_DAY, '2027-06-30');
   assert.equal(new Date(FIRST_DAY).getUTCDay(), 5);
   assert.deepEqual([4, 6, 8, 10, 12].map((day) => schedule('2026-12-' + String(day).padStart(2, '0')).training), [
+    {main: 'Ноги', extra: ''},
     {main: 'Трицепс и спина', extra: 'Пресс'},
     {main: 'Грудь и бицепс', extra: 'Плечи'},
     {main: 'Ноги', extra: 'Трапеция'},
     {main: 'Трицепс и спина', extra: 'Пресс'},
-    {main: 'Грудь и бицепс', extra: 'Плечи'},
   ]);
   let dayCount = 0;
   let trainingCount = 0;

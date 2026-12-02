@@ -2,6 +2,7 @@ export const FIRST_DAY = '2026-12-04';
 export const LAST_DAY = '2027-06-30';
 export const SLEEP_GOAL = 480;
 export const WEIGH_IN_DAY = 4;
+const OPENING_TRAINING = {main: 'Ноги', extra: ''};
 export const TRAININGS = [
   { main: 'Трицепс и спина', extra: 'Пресс' },
   { main: 'Грудь и бицепс', extra: 'Плечи' },
@@ -48,10 +49,10 @@ export function shiftMonth(date, offset) {
 export function schedule(date) {
   if (!validDay(date)) return null;
   const offset = (dayMs(date) - dayMs(FIRST_DAY)) / DAY;
-  return {
-    training: offset % 2 === 0 ? TRAININGS[(offset / 2) % TRAININGS.length] : null,
-    weighIn: Number(date.slice(-2)) === WEIGH_IN_DAY,
-  };
+  let training = null;
+  if (offset === 0) training = OPENING_TRAINING;
+  else if (offset % 2 === 0) training = TRAININGS[(offset / 2 - 1) % TRAININGS.length];
+  return {training, weighIn: Number(date.slice(-2)) === WEIGH_IN_DAY};
 }
 
 export function clampDate(date) {

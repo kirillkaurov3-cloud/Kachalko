@@ -7,7 +7,7 @@ import {addDays, FIRST_DAY, LAST_DAY, schedule, TRAININGS, WEIGH_IN_DAY} from '.
 const site = 'https://calendar.test/Kachalko/';
 const template = await readFile(new URL('../widget/scriptable.txt', import.meta.url), 'utf8');
 const source = template.replace('/* calendar data */ null', JSON.stringify({
-  site, firstDay: FIRST_DAY, lastDay: LAST_DAY, trainings: TRAININGS, weighInDay: WEIGH_IN_DAY,
+  site, firstDay: FIRST_DAY, lastDay: LAST_DAY, openingTraining: schedule(FIRST_DAY).training, trainings: TRAININGS, weighInDay: WEIGH_IN_DAY,
 }));
 
 async function preview(date, widgetFamily) {
@@ -47,12 +47,14 @@ async function preview(date, widgetFamily) {
 }
 
 test('small and medium widgets use the same workout and weighing dates as the calendar', async () => {
-  for (const date of ['2026-12-04', '2026-12-05', '2027-01-04', '2027-03-08', LAST_DAY]) {
+  for (const date of ['2026-12-04', '2026-12-05', '2026-12-06', '2026-12-08', '2027-01-04', '2027-03-08', LAST_DAY]) {
     const plan = schedule(date);
     const small = await preview(date, 'small');
     assert.equal(small.includes(plan.training ? 'Зал' : 'Отдых'), true);
     assert.equal(small.includes('Контроль веса'), plan.weighIn);
     if (plan.training) assert.equal(small.includes(plan.training.main), true);
+    assert.deepEqual(small.filter((line) => line.startsWith('+ ')),
+      plan.training?.extra ? ['+ ' + plan.training.extra.toLowerCase()] : []);
     const next = schedule(addDays(date, plan.training ? 2 : 1))?.training;
     const medium = await preview(date, 'medium');
     assert.equal(medium.some(line => line.startsWith('Следующая · ')), Boolean(next));

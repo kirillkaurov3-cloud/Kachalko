@@ -11,7 +11,9 @@ const nextTraining = schedule(addDays(FIRST_DAY, 2)).training;
 document.querySelector('#preview-date').textContent = dayFormat.format(first) + ', ' + dateFormat.format(first);
 document.querySelector('#preview-icon').innerHTML = icon('train');
 document.querySelector('#preview-training').textContent = firstTraining.main;
-document.querySelector('#preview-extra').textContent = '+ ' + firstTraining.extra.toLocaleLowerCase('ru');
+const firstExtra = document.querySelector('#preview-extra');
+if (firstTraining.extra) firstExtra.textContent = '+ ' + firstTraining.extra.toLocaleLowerCase('ru');
+else firstExtra.hidden = true;
 document.querySelector('#preview-next-date').textContent = 'Следующая · ' + dateFormat.format(next);
 document.querySelector('#preview-next-training').textContent = nextTraining.main;
 document.querySelector('#preview-next-extra').textContent = '+ ' + nextTraining.extra.toLocaleLowerCase('ru');
@@ -31,6 +33,7 @@ try {
     site: new URL('../', import.meta.url).href,
     firstDay: FIRST_DAY,
     lastDay: LAST_DAY,
+    openingTraining: firstTraining,
     trainings: TRAININGS,
     weighInDay: WEIGH_IN_DAY,
   }));
