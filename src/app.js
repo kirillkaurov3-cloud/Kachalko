@@ -3,10 +3,11 @@ import {
   localDate, monthStart, schedule, shiftMonth, SLEEP_GOAL, validDay, WEIGH_IN_DAY, weekStart,
 } from './calendar.js';
 import { drawWeight } from './chart.js';
-import { applyProduct, foodFromForm, liftFromForm, nutritionPage, progressPage, refreshPortion } from './diary.js';
+import { applyProduct, fillLift, foodFromForm, liftFromForm, nutritionPage, productCards, progressPage, refreshPortion } from './diary.js?v=20261207';
 import { icon } from './icons.js';
 import { statistics } from './statistics.js';
-import { readDays, saveDay, STORAGE_KEY } from './storage.js';
+import { lastLift, quickProducts } from './quick.js';
+import { exportDiary, importDiary, readDays, saveDay, STORAGE_KEY } from './storage.js?v=20261207';
 
 const app = document.querySelector('#app');
 const notice = document.querySelector('#notice');
@@ -20,7 +21,7 @@ const sections = {
   stats: {label: 'Статистика', title: 'Моя статистика', description: 'Вес, питание и сон по твоим отметкам', icon: 'chart'},
 };
 const state = {
-  today, view: 'week', anchor: initialDate, selected: initialDate, days: initialDays(), mealsBefore: null, editing: null, liftPeriod: 'week',
+  today, view: 'week', anchor: initialDate, selected: initialDate, days: initialDays(), mealsBefore: null, editing: null, liftPeriod: 'week', liftChoice: null,
 };
 
 function initialDays() {
@@ -149,6 +150,9 @@ function sleepDetails(day) {
   const reached = saved && day.sleep >= SLEEP_GOAL;
   return `<section class="day-section">
     <div class="section-heading"><span class="section-icon tone-rest">${icon('rest')}</span><h3>Сон</h3><span class="pill ${reached ? 'tone-train' : ''}">${reached ? 'Цель достигнута' : saved ? 'Меньше 8 ч' : 'Цель · 8 ч'}</span></div>
+    <div class="sleep-quick" aria-label="Быстрая запись сна">
+      ${[7, 8, 9].map((hours) => `<button type="button" class="soft-button" data-action="quick-sleep" data-value="${hours * 60}" data-focus="sleep-${hours}" aria-pressed="${day.sleep === hours * 60}">${hours} ч</button>`).join('')}
+    </div>
     <form class="detail-form" data-form="sleep">
       <label><span>Часы</span><input name="hours" data-focus="hours" type="number" inputmode="numeric" min="0" max="24" placeholder="—" value="${saved ? Math.floor(day.sleep / 60) : ''}"></label>
       <label><span>Минуты</span><input name="minutes" data-focus="minutes" type="number" inputmode="numeric" min="0" max="59" placeholder="—" value="${saved ? day.sleep % 60 : ''}"></label>
@@ -246,7 +250,8 @@ function render() {
       content = nutritionPage(state.days, state.selected, state.editing?.id);
       break;
     case 'progress':
-      content = progressPage(state.days, state.selected, state.editing?.id, state.liftPeriod, compactDate);
+      content = progressPage(state.days, state.selected, state.editing?.id, state.liftPeriod, compactDate,
+        state.liftChoice?.date === state.selected ? state.liftChoice.name : null);
       break;
     case 'stats':
       content = statsPage(result);
@@ -272,7 +277,14 @@ function render() {
         `<a href="#${id}" data-focus="${id}-tab" ${page === id ? 'aria-current="page"' : ''}>${icon(symbol)} ${label}</a>`).join('')}
     </nav>
     ${content}
-    <p class="storage-note">Отметки сохраняются в этом браузере.</p>
+    <details class="backup-tools">
+      <summary>Резервная копия</summary>
+      <p class="diary-note">Скачай записи для переноса. При импорте файл дополняет записи в этом браузере.</p>
+      <div class="entry-actions">
+        <button type="button" class="soft-button" data-action="export-diary">Скачать записи</button>
+        <label class="soft-button import-button">Импортировать файл<input type="file" data-import-diary accept=".json,application/json"></label>
+      </div>
+    </details>
   </main>`;
   if (focused) app.querySelector('[data-focus="' + CSS.escape(focused) + '"]')?.focus({preventScroll: true});
 
@@ -326,10 +338,77 @@ function updateDay(patch, message) {
   return true;
 }
 
+function recordEntry(field, entry, editing = null) {
+  state.editing = null;
+  if (field === 'lifts') state.liftChoice = {date: state.selected, name: entry.name};
+  const saved = updateDay((day) => {
+    const entries = day[field] ?? [];
+    return {[field]: editing ? entries.map((item) => item.id === entry.id ? entry : item) : [...entries, entry]};
+  }, field === 'foods' ? 'Порция записана.' : 'Подход записан.');
+  if (!saved) state.editing = editing;
+}
+
+function downloadDiary() {
+  try {
+    const url = URL.createObjectURL(new Blob([exportDiary(localStorage)], {type: 'application/json'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'kachalko-' + localDate() + '.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    notify('Не удалось скачать записи.', true);
+  }
+}
+
+async function restoreDiary(file) {
+  if (!file) return;
+  if (file.size > 4_000_000) {
+    notify('Файл резервной копии слишком большой.', true);
+    return;
+  }
+  try {
+    state.days = importDiary(localStorage, await file.text());
+    render();
+    notify('Записи из файла добавлены.');
+  } catch {
+    notify('Не удалось импортировать файл. Выбери резервную копию календаря.', true);
+  }
+}
+
 app.addEventListener('click', (event) => {
   const button = event.target.closest('button[data-action]');
   if (!button) return;
   const {action, value, jump} = button.dataset;
+  if (action === 'export-diary') return downloadDiary();
+  if (action === 'quick-sleep') return updateDay({sleep: Number(value)}, 'Сон записан.');
+  if (action === 'pick-food' || action === 'repeat-food') {
+    const form = button.form;
+    const product = quickProducts(state.days, form.querySelector('[data-food-query]').value)[Number(value)];
+    if (!product) return;
+    if (action === 'repeat-food' && product.grams) {
+      return recordEntry('foods', {...product, id: crypto.randomUUID()});
+    }
+    applyProduct(form, product);
+    refreshPortion(form);
+    form.elements.grams.focus();
+    form.elements.grams.select();
+    return;
+  }
+  if (action === 'pick-lift') {
+    state.liftChoice = {date: state.selected, name: value};
+    fillLift(button.form, value, lastLift(state.days, state.selected, value), compactDate);
+    button.form.elements.kg.focus();
+    button.form.elements.kg.select();
+    return;
+  }
+  if (action === 'repeat-lift') {
+    const entry = getDay(state.selected).lifts?.find(({id}) => id === value);
+    if (entry) recordEntry('lifts', {...entry, id: crypto.randomUUID()});
+    return;
+  }
   if (action === 'day' && validDay(value)) {
     selectDate(value, jump === 'true');
     return;
@@ -350,7 +429,7 @@ app.addEventListener('click', (event) => {
   if (action === 'edit-log') {
     state.editing = {field: button.dataset.log, id: value};
     render();
-    app.querySelector('[data-focus="' + (state.editing.field === 'foods' ? 'food-name' : 'lift-name') + '"]')?.focus();
+    app.querySelector('[data-focus="' + (state.editing.field === 'foods' ? 'food-grams' : 'lift-kg') + '"]')?.focus();
     return;
   }
   if (action === 'delete-log') {
@@ -366,10 +445,17 @@ app.addEventListener('click', (event) => {
 });
 
 app.addEventListener('input', ({target}) => {
-  if (target.form?.dataset.form === 'food') refreshPortion(target.form);
+  if (target.hasAttribute('data-food-query')) {
+    target.form.querySelector('[data-product-results]').innerHTML = productCards(state.days, target.value);
+  } else if (target.form?.dataset.form === 'food') refreshPortion(target.form);
 });
 
 app.addEventListener('change', ({target}) => {
+  if (target.hasAttribute('data-import-diary')) {
+    void restoreDiary(target.files?.[0]);
+    target.value = '';
+    return;
+  }
   if (target.hasAttribute('data-diary-date')) {
     if (validDay(target.value)) {
       state.editing = null;
@@ -379,9 +465,9 @@ app.addEventListener('change', ({target}) => {
     render();
     return;
   }
-  if (target.hasAttribute('data-product-preset')) {
-    applyProduct(target.form, target.selectedOptions[0]);
-    refreshPortion(target.form);
+  if (target.name === 'name' && target.form?.dataset.form === 'lift' && !state.editing) {
+    const previous = lastLift(state.days, state.selected, target.value);
+    if (previous && !target.form.elements.kg.value) fillLift(target.form, target.value, previous, compactDate);
     return;
   }
   const field = target.dataset.field;
@@ -402,15 +488,16 @@ app.addEventListener('submit', (event) => {
     const id = editing?.id ?? crypto.randomUUID();
     const entry = food ? foodFromForm(values, id) : liftFromForm(values, id);
     if (!entry) {
-      notify(food ? 'Проверь название, граммы и КБЖУ на 100 г.' : 'Проверь название, рабочий вес и повторения.', true);
+      if (food && values.get('name')?.trim() && !values.get('grams')?.trim()) {
+        notify('Укажи вес порции в граммах.', true);
+        form.elements.grams.focus();
+        return;
+      }
+      if (food) form.querySelector('[data-food-label]').open = true;
+      notify(food ? 'Выбери продукт или укажи КБЖУ с этикетки и вес порции.' : 'Проверь упражнение, вес и повторения.', true);
       return;
     }
-    state.editing = null;
-    const saved = updateDay((day) => {
-      const entries = day[field] ?? [];
-      return {[field]: editing ? entries.map((item) => item.id === id ? entry : item) : [...entries, entry]};
-    }, food ? 'Порция сохранена.' : 'Подход сохранён.');
-    if (!saved) state.editing = editing;
+    recordEntry(field, entry, editing);
     return;
   }
   if (type === 'sleep') {
