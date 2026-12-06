@@ -47,7 +47,7 @@ async function preview(date, widgetFamily) {
 }
 
 test('small and medium widgets use the same workout and weighing dates as the calendar', async () => {
-  for (const date of ['2026-12-04', '2026-12-05', '2026-12-06', '2026-12-08', '2027-01-04', '2027-03-08', LAST_DAY]) {
+  for (const date of ['2026-12-04', '2026-12-05', '2026-12-06', '2026-12-08', '2026-12-12', '2027-01-04', '2027-03-08', LAST_DAY]) {
     const plan = schedule(date);
     const small = await preview(date, 'small');
     assert.equal(small.includes(plan.training ? 'Зал' : 'Отдых'), true);

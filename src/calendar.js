@@ -7,6 +7,7 @@ export const TRAININGS = [
   { main: 'Трицепс и спина', extra: 'Пресс' },
   { main: 'Грудь и бицепс', extra: 'Плечи' },
   { main: 'Ноги', extra: 'Трапеция' },
+  { main: 'Пресс, плечи и трапеция', extra: '' },
 ];
 export const FOOD = [
   { key: 'breakfast', name: 'Завтрак' },

@@ -1,4 +1,5 @@
 import {FOOD, schedule} from './calendar.js';
+import {cleanFood, cleanLift} from './logs.js';
 
 export const STORAGE_KEY = 'kachalko:calendar:v1';
 
@@ -10,6 +11,10 @@ function cleanDay(value, weighIn) {
   }
   if (Number.isInteger(value.sleep) && value.sleep >= 0 && value.sleep <= 1440) day.sleep = value.sleep;
   if (weighIn && Number.isFinite(value.weight) && value.weight > 0 && value.weight <= 1000) day.weight = value.weight;
+  const foods = Array.isArray(value.foods) ? value.foods.map(cleanFood).filter(Boolean) : [];
+  const lifts = Array.isArray(value.lifts) ? value.lifts.map(cleanLift).filter(Boolean) : [];
+  if (foods.length) day.foods = foods;
+  if (lifts.length) day.lifts = lifts;
   return day;
 }
 
@@ -33,7 +38,9 @@ export function saveDay(storage, date, patch) {
   const plan = schedule(date);
   if (!plan) throw new RangeError('Дата вне календаря.');
   const days = readDays(storage);
-  const updated = cleanDay({...days[date], ...patch}, plan.weighIn);
+  const current = days[date] ?? {};
+  const changes = typeof patch === 'function' ? patch(current) : patch;
+  const updated = cleanDay({...current, ...changes}, plan.weighIn);
   if (Object.keys(updated).length) days[date] = updated;
   else delete days[date];
   storage.setItem(STORAGE_KEY, JSON.stringify(days));

@@ -3,6 +3,7 @@ import {
   localDate, monthStart, schedule, shiftMonth, SLEEP_GOAL, validDay, WEIGH_IN_DAY, weekStart,
 } from './calendar.js';
 import { drawWeight } from './chart.js';
+import { applyProduct, foodFromForm, liftFromForm, nutritionPage, progressPage, refreshPortion } from './diary.js';
 import { icon } from './icons.js';
 import { statistics } from './statistics.js';
 import { readDays, saveDay, STORAGE_KEY } from './storage.js';
@@ -12,8 +13,14 @@ const notice = document.querySelector('#notice');
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const today = localDate();
 const initialDate = clampDate(today);
+const sections = {
+  calendar: {label: 'Календарь', title: 'Календарь', description: 'Тренировки, питание, сон и вес', icon: 'calendar'},
+  nutrition: {label: 'Питание', title: 'Дневник питания', description: 'Взвесь порцию и запиши её в граммах', icon: 'food'},
+  progress: {label: 'Прогресс', title: 'Прогресс тренировок', description: 'Рабочие веса и повторения по упражнениям', icon: 'train'},
+  stats: {label: 'Статистика', title: 'Моя статистика', description: 'Вес, питание и сон по твоим отметкам', icon: 'chart'},
+};
 const state = {
-  today, view: 'week', anchor: initialDate, selected: initialDate, days: initialDays(), mealsBefore: null,
+  today, view: 'week', anchor: initialDate, selected: initialDate, days: initialDays(), mealsBefore: null, editing: null, liftPeriod: 'week',
 };
 
 function initialDays() {
@@ -125,13 +132,15 @@ function mealChecklist(day) {
       <input type="checkbox" data-field="${key}" data-focus="field-${key}" ${day[key] ? 'checked' : ''}>
       <span>${name}${optional ? ' <small>необязательно</small>' : ''}</span>
     </label>`).join('')}</div>
+    <a class="soft-button diary-shortcut" href="#nutrition">Посчитать КБЖУ</a>
   </section>`;
 }
 
 function trainingDetails(plan) {
   return `<section class="day-section">
     <div class="section-heading"><span class="section-icon tone-${plan.training ? 'train' : 'rest'}">${icon(plan.training ? 'train' : 'rest')}</span><h3>${plan.training ? 'Тренировка' : 'День отдыха'}</h3></div>
-    ${plan.training ? `<div class="training-details"><strong>${plan.training.main}</strong>${plan.training.extra ? `<span>+ ${plan.training.extra.toLocaleLowerCase('ru')}</span>` : ''}</div>` : ''}
+    ${plan.training ? `<div class="training-details"><strong>${plan.training.main}</strong>${plan.training.extra ? `<span>+ ${plan.training.extra.toLocaleLowerCase('ru')}</span>` : ''}</div>
+    <a class="soft-button diary-shortcut" href="#progress">Записать рабочий вес</a>` : ''}
   </section>`;
 }
 
@@ -227,8 +236,24 @@ function statsPage(result) {
 let chartObserver;
 function render() {
   chartObserver?.disconnect();
-  const statsTab = location.hash === '#stats';
-  const result = statsTab ? statistics(state.days, localDate()) : null;
+  const requested = location.hash.slice(1);
+  const page = Object.hasOwn(sections, requested) ? requested : 'calendar';
+  const section = sections[page];
+  const result = page === 'stats' ? statistics(state.days, localDate()) : null;
+  let content;
+  switch (page) {
+    case 'nutrition':
+      content = nutritionPage(state.days, state.selected, state.editing?.id);
+      break;
+    case 'progress':
+      content = progressPage(state.days, state.selected, state.editing?.id, state.liftPeriod, compactDate);
+      break;
+    case 'stats':
+      content = statsPage(result);
+      break;
+    default:
+      content = calendarPage();
+  }
   const focused = document.activeElement?.dataset.focus;
   app.innerHTML = `<header class="topbar"><div class="shell topbar-inner">
     <div class="brand"><span class="brand-mark">${icon('calendar')}</span><span>Режим <strong>до ОГЭ</strong></span></div>
@@ -237,19 +262,22 @@ function render() {
   <main class="shell main-shell">
     <section class="page-heading">
       <div>
-        <h1>${statsTab ? 'Моя статистика' : 'Календарь'}</h1>
-        <p>${statsTab ? 'Вес, питание и сон по твоим отметкам' : 'Тренировки, питание, сон и вес'}</p>
+        <h1>${section.title}</h1>
+        <p>${section.description}</p>
       </div>
       <div class="period">${icon('calendar')}<span>${compactDate(FIRST_DAY)} ${FIRST_DAY.slice(0, 4)} — ${compactDate(LAST_DAY)} ${LAST_DAY.slice(0, 4)}</span></div>
     </section>
     <nav class="section-tabs" aria-label="Разделы календаря">
-      <a href="#calendar" data-focus="calendar-tab" ${statsTab ? '' : 'aria-current="page"'}>${icon('calendar')} Календарь</a>
-      <a href="#stats" data-focus="stats-tab" ${statsTab ? 'aria-current="page"' : ''}>${icon('chart')} Статистика</a>
+      ${Object.entries(sections).map(([id, {label, icon: symbol}]) =>
+        `<a href="#${id}" data-focus="${id}-tab" ${page === id ? 'aria-current="page"' : ''}>${icon(symbol)} ${label}</a>`).join('')}
     </nav>
-    ${statsTab ? statsPage(result) : calendarPage()}
+    ${content}
     <p class="storage-note">Отметки сохраняются в этом браузере.</p>
   </main>`;
   if (focused) app.querySelector('[data-focus="' + CSS.escape(focused) + '"]')?.focus({preventScroll: true});
+
+  const foodForm = app.querySelector('form[data-form="food"]');
+  if (foodForm) refreshPortion(foodForm);
 
   const canvas = app.querySelector('#weight-chart');
   if (canvas) {
@@ -317,10 +345,45 @@ app.addEventListener('click', (event) => {
   }
   if (action === 'step') shiftPeriod(Number(value));
   if (action === 'meal-step') state.mealsBefore = Number(value);
+  if (action === 'lift-period') state.liftPeriod = value;
+  if (action === 'cancel-log') state.editing = null;
+  if (action === 'edit-log') {
+    state.editing = {field: button.dataset.log, id: value};
+    render();
+    app.querySelector('[data-focus="' + (state.editing.field === 'foods' ? 'food-name' : 'lift-name') + '"]')?.focus();
+    return;
+  }
+  if (action === 'delete-log') {
+    const field = button.dataset.log;
+    const editing = state.editing;
+    if (editing?.id === value) state.editing = null;
+    if (!updateDay((day) => ({[field]: day[field]?.filter(({id}) => id !== value)}), 'Запись удалена.')) {
+      state.editing = editing;
+    }
+    return;
+  }
   render();
 });
 
+app.addEventListener('input', ({target}) => {
+  if (target.form?.dataset.form === 'food') refreshPortion(target.form);
+});
+
 app.addEventListener('change', ({target}) => {
+  if (target.hasAttribute('data-diary-date')) {
+    if (validDay(target.value)) {
+      state.editing = null;
+      state.selected = target.value;
+      state.anchor = target.value;
+    }
+    render();
+    return;
+  }
+  if (target.hasAttribute('data-product-preset')) {
+    applyProduct(target.form, target.selectedOptions[0]);
+    refreshPortion(target.form);
+    return;
+  }
   const field = target.dataset.field;
   if (!field) return;
   if (!updateDay({[field]: target.checked})) target.checked = getDay(state.selected)[field] === true;
@@ -332,6 +395,24 @@ app.addEventListener('submit', (event) => {
   if (!type) return;
   event.preventDefault();
   const values = new FormData(form);
+  if (type === 'food' || type === 'lift') {
+    const food = type === 'food';
+    const field = food ? 'foods' : 'lifts';
+    const editing = state.editing?.field === field ? state.editing : null;
+    const id = editing?.id ?? crypto.randomUUID();
+    const entry = food ? foodFromForm(values, id) : liftFromForm(values, id);
+    if (!entry) {
+      notify(food ? 'Проверь название, граммы и КБЖУ на 100 г.' : 'Проверь название, рабочий вес и повторения.', true);
+      return;
+    }
+    state.editing = null;
+    const saved = updateDay((day) => {
+      const entries = day[field] ?? [];
+      return {[field]: editing ? entries.map((item) => item.id === id ? entry : item) : [...entries, entry]};
+    }, food ? 'Порция сохранена.' : 'Подход сохранён.');
+    if (!saved) state.editing = editing;
+    return;
+  }
   if (type === 'sleep') {
     const hours = values.get('hours');
     const minutes = values.get('minutes');
@@ -349,6 +430,7 @@ app.addEventListener('submit', (event) => {
 });
 
 window.addEventListener('hashchange', () => {
+  state.editing = null;
   render();
   window.scrollTo(0, 0);
 });
@@ -356,6 +438,10 @@ window.addEventListener('hashchange', () => {
 window.addEventListener('storage', (event) => {
   if (event.key === STORAGE_KEY || event.key === null) {
     state.days = initialDays();
+    if (state.editing) {
+      const {field, id} = state.editing;
+      if (!getDay(state.selected)[field]?.some((entry) => entry.id === id)) state.editing = null;
+    }
     render();
   }
 });
