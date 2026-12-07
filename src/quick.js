@@ -1,6 +1,6 @@
-import {DEFAULT_PROGRAM, plannedWorkout} from './program.js';
-import {recentEntries} from './logs.js?v=stage1';
-import {PRODUCTS} from './products.js';
+import {DEFAULT_PROGRAM, plannedWorkout} from './program.js?v=release3';
+import {recentEntries} from './logs.js?v=release3';
+import {PRODUCTS} from './products.js?v=release3';
 
 const key = (name) => name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru').replaceAll('ё', 'е');
 

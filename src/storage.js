@@ -1,7 +1,10 @@
-import {FOOD, isDate} from './calendar.js?v=stage1';
-import {cleanFood, cleanLift, NUTRIENTS} from './logs.js?v=stage1';
-import {cleanName, cleanProgram, DEFAULT_PROGRAM} from './program.js';
-import {cleanSession, validId} from './workout.js';
+import {FOOD, isDate} from './calendar.js?v=release3';
+import {cleanFood, cleanLift, NUTRIENTS} from './logs.js?v=release3';
+import {cleanName, cleanProgram, DEFAULT_PROGRAM} from './program.js?v=release3';
+import {cleanProgression, cleanSession, exerciseKey, validId} from './workout.js?v=release3';
+import {cleanAppointment} from './appointments.js?v=release3';
+import {cleanFocus, cleanPersonalGoals} from './insights.js?v=release3';
+import {cleanRecipe} from './recipes.js?v=release3';
 
 export const STORAGE_KEY = 'kachalko:calendar:v1';
 export const JOURNAL_KEY = 'kachalko:calendar:v2';
@@ -16,10 +19,11 @@ function cleanDay(value) {
   for (const {key} of FOOD) if (value[key] === true) day[key] = true;
   if (Number.isInteger(value.sleep) && value.sleep >= 0 && value.sleep <= 1440) day.sleep = value.sleep;
   if (day.sleep !== undefined && isObject(value.sleepInfo)) {
-    const {bed, wake, feeling} = value.sleepInfo;
+    const {bed, wake, feeling, zone} = value.sleepInfo;
     const info = {};
     if (time(bed)) info.bed = bed;
     if (time(wake)) info.wake = wake;
+    if ((info.bed || info.wake) && typeof zone === 'string' && /^[A-Za-z0-9_+/-]{1,60}$/.test(zone)) info.zone = zone;
     if (typeof feeling === 'string' && feeling.trim()) info.feeling = feeling.trim().slice(0, 160);
     else if (Number.isInteger(feeling) && feeling >= 1 && feeling <= 5) info.feeling = String(feeling);
     if (Object.keys(info).length) day.sleepInfo = info;
@@ -28,6 +32,7 @@ function cleanDay(value) {
   const foods = cleanList(value.foods, cleanFood);
   const lifts = cleanList(value.lifts, cleanLift);
   if (foods.length) day.foods = foods;
+  if (value.foodComplete === true) day.foodComplete = true;
   if (lifts.length) day.lifts = lifts;
   return day;
 }
@@ -57,6 +62,8 @@ function cleanGoals(value) {
 
 function cleanJournal(value) {
   const sessions = cleanList(Object.values(isObject(value?.sessions) ? value.sessions : {}), cleanSession);
+  const progression = Array.isArray(value?.progressions) ? value.progressions.map(cleanProgression).filter(Boolean) : [];
+  const appointments = cleanList(Object.values(isObject(value?.appointments) ? value.appointments : {}), cleanAppointment);
   return {
     days: cleanDays(value?.days),
     program: cleanProgram(value?.program) ?? structuredClone(DEFAULT_PROGRAM),
@@ -64,6 +71,12 @@ function cleanJournal(value) {
     favorites: cleanList(value?.favorites, cleanFood),
     meals: cleanList(value?.meals, cleanMeal),
     goals: cleanGoals(value?.goals),
+    progressions: [...new Map(progression.map((rule) => [exerciseKey(rule.name), rule])).values()],
+    recipes: cleanList(value?.recipes, cleanRecipe),
+    appointments: Object.fromEntries(appointments.map((entry) => [entry.source, entry])),
+    pins: Array.isArray(value?.pins) ? [...new Set(value.pins.filter((id) => typeof id === 'string' && id.length <= 375))].slice(0, 3) : [],
+    weekFocus: isObject(value?.weekFocus) ? cleanFocus(value.weekFocus) : {},
+    personalGoals: cleanPersonalGoals(value?.personalGoals),
   };
 }
 
@@ -130,6 +143,12 @@ export function importJournal(storage, source) {
     current.favorites = byId([...incoming.favorites, ...current.favorites]);
     current.meals = byId([...incoming.meals, ...current.meals]);
     current.goals = {...incoming.goals, ...current.goals};
+    current.progressions = [...incoming.progressions, ...current.progressions];
+    current.recipes = byId([...incoming.recipes, ...current.recipes]);
+    current.appointments = {...incoming.appointments, ...current.appointments};
+    current.pins = [...new Set([...current.pins, ...incoming.pins])].slice(0, 3);
+    current.weekFocus = {...incoming.weekFocus, ...current.weekFocus};
+    current.personalGoals = {...incoming.personalGoals, ...current.personalGoals};
   }
   return writeJournal(storage, current);
 }

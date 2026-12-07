@@ -1,7 +1,8 @@
-import {isDate} from './calendar.js?v=stage1';
-import {cleanName} from './program.js';
+import {isDate} from './calendar.js?v=release3';
+import {cleanName} from './program.js?v=release3';
 
 export const exerciseKey = (name) => cleanName(name).toLocaleLowerCase('ru').replaceAll('ё', 'е');
+export const exerciseIdentity = (name, variant = '') => JSON.stringify([exerciseKey(name), exerciseKey(variant)]);
 export const makeId = () => crypto.randomUUID();
 export const validId = (id) => typeof id === 'string' && /^[\w-]{1,60}$/.test(id);
 
@@ -9,10 +10,12 @@ const kgValid = (value) => Number.isFinite(value) && value >= 0 && value <= 1000
 const repsValid = (value) => Number.isInteger(value) && value >= 1 && value <= 1000;
 export const completeSet = (set) => kgValid(set.kg) && repsValid(set.reps);
 const timestamp = (value) => Number.isFinite(value) && value >= 0 ? value : null;
+export const cleanNote = (note) => typeof note === 'string' ? note.trim().slice(0, 180) : '';
 
 function cleanSet(value) {
   if (!validId(value?.id)) return null;
-  const set = {id: value.id, kg: kgValid(value.kg) ? value.kg : null, reps: repsValid(value.reps) ? value.reps : null};
+  const set = {id: value.id, kg: kgValid(value.kg) ? value.kg : null, reps: repsValid(value.reps) ? value.reps : null,
+    warmup: value.warmup === true};
   return {...set, done: value.done === true && completeSet(set)};
 }
 
@@ -22,24 +25,29 @@ export function cleanSession(value) {
   const exercises = value.exercises.flatMap((item) => {
     const name = cleanName(item?.name);
     if (!name || !validId(item.id) || !Array.isArray(item.sets)) return [];
-    return [{id: item.id, name, sets: item.sets.map(cleanSet).filter(Boolean)}];
+    const sets = item.sets.map(cleanSet).filter(Boolean);
+    const planned = Number.isInteger(item.planned) && item.planned >= 1 && item.planned <= 1000 ? item.planned :
+      Math.max(1, sets.filter((set) => !set.warmup).length);
+    return [{id: item.id, name, sets, planned, note: cleanNote(item.note), variant: cleanName(item.variant)}];
   });
   return {
-    id: value.id, date: value.date, name, exercises,
+    id: value.id, date: value.date, planDate: isDate(value.planDate) ? value.planDate : value.date, name, exercises,
     startedAt: value.startedAt, finishedAt: timestamp(value.finishedAt),
-    restUntil: timestamp(value.restUntil),
+    restUntil: timestamp(value.restUntil), restSetId: validId(value.restSetId) ? value.restSetId : null,
     restSeconds: Number.isInteger(value.restSeconds) && value.restSeconds >= 15 && value.restSeconds <= 900 ? value.restSeconds : 90,
   };
 }
 
-export const newSet = () => ({id: makeId(), kg: null, reps: null, done: false});
-export const newExercise = ({name, sets}) => ({id: makeId(), name, sets: Array.from({length: sets}, newSet)});
+export const newSet = (warmup = false) => ({id: makeId(), kg: null, reps: null, done: false, warmup});
+export const newExercise = ({name, sets}) => ({
+  id: makeId(), name, sets: Array.from({length: sets}, () => newSet()), planned: sets, note: '', variant: '',
+});
 
-export function startSession(date, template, restSeconds, now = Date.now()) {
+export function startSession(date, template, restSeconds, now = Date.now(), planDate = date) {
   return {
-    id: makeId(), date, name: template.name,
+    id: makeId(), date, planDate, name: template.name,
     exercises: template.exercises.map(newExercise),
-    startedAt: now, finishedAt: null, restUntil: null, restSeconds,
+    startedAt: now, finishedAt: null, restUntil: null, restSetId: null, restSeconds,
   };
 }
 
@@ -47,22 +55,71 @@ export function remainingSeconds(until, now = Date.now()) {
   return until === null ? 0 : Math.max(0, Math.ceil((until - now) / 1000));
 }
 
+export function undoCompletion(session, set) {
+  set.done = false;
+  if (session.restSetId === set.id) {
+    session.restUntil = null;
+    session.restSetId = null;
+  }
+}
+
 export function workoutRecords(journal, excludedId) {
   const legacy = Object.entries(journal.days).flatMap(([date, day]) =>
     (day.lifts ?? []).map((set) => ({...set, date, sessionId: null})));
   const sessions = Object.values(journal.sessions).filter((value) => value.finishedAt !== null && value.id !== excludedId);
   const sets = sessions.sort((a, b) => a.finishedAt - b.finishedAt).flatMap((session) =>
-    session.exercises.flatMap(({name, sets}) => sets.filter((set) => set.done)
-      .map((set) => ({...set, name, date: session.date, sessionId: session.id}))));
+    session.exercises.flatMap(({name, variant, sets}) => sets.filter((set) => set.done && !set.warmup)
+      .map((set) => ({...set, name, variant, date: session.date, sessionId: session.id}))));
   return [...legacy, ...sets].sort((a, b) => a.date.localeCompare(b.date));
 }
 
-export function comparableSets(journal, session, name) {
-  const matches = workoutRecords(journal, session.id)
-    .filter((entry) => entry.date <= session.date && exerciseKey(entry.name) === exerciseKey(name));
-  const last = matches.at(-1);
-  if (!last) return [];
-  return matches.filter((entry) => entry.sessionId === last.sessionId && entry.date === last.date);
+export function previousExercise(journal, session, name, variant = '') {
+  const key = exerciseIdentity(name, variant);
+  const previous = Object.values(journal.sessions)
+    .filter((entry) => entry.id !== session.id && entry.finishedAt !== null && entry.date <= session.date &&
+      entry.finishedAt <= session.startedAt)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.finishedAt - a.finishedAt);
+  let latest;
+  for (const entry of previous) {
+    const exercise = entry.exercises.find((item) => exerciseIdentity(item.name, item.variant) === key && item.sets.some((set) => set.done && !set.warmup));
+    if (exercise) {
+      latest = {exercise, date: entry.date, sessionId: entry.id, sets: exercise.sets.filter((set) => set.done && !set.warmup)};
+      break;
+    }
+  }
+  const legacy = Object.keys(journal.days).filter((date) => date <= session.date && (!latest || date > latest.date)).sort().reverse();
+  for (const date of legacy) {
+    const sets = (journal.days[date].lifts ?? []).filter((entry) => exerciseIdentity(entry.name) === key);
+    if (sets.length) return {date, sessionId: null, sets};
+  }
+  return latest ?? null;
+}
+
+export const comparableSets = (journal, session, name) => previousExercise(journal, session, name)?.sets ?? [];
+
+export function comparableSet(prior, exercise, set) {
+  if (set.warmup) return null;
+  const index = exercise.sets.filter((item) => !item.warmup).indexOf(set);
+  return prior[index] ?? prior.at(-1) ?? null;
+}
+
+export function cleanProgression(value) {
+  const name = cleanName(value?.name);
+  const {min, max, step} = value ?? {};
+  return name && repsValid(min) && repsValid(max) && min <= max && kgValid(step) && step > 0
+    ? {name, min, max, step} : null;
+}
+
+export function progressionAdvice(rule, prior) {
+  if (!rule || !prior?.exercise) return null;
+  const {planned, sets} = prior.exercise;
+  const working = sets.filter((set) => !set.warmup).slice(0, planned);
+  if (!working.length || working.length !== planned || !working.every((set) => set.done)) return null;
+  const increase = working.every((set) => set.reps >= rule.max);
+  const weights = working.map((set) => set.kg);
+  const targets = increase ? weights.map((kg) => Math.round((kg + rule.step) * 1e6) / 1e6) : weights;
+  if (!targets.every(kgValid)) return null;
+  return {targets, increase, reps: working.map((set) => set.reps)};
 }
 
 export function compareSets(a, b) {
@@ -70,25 +127,35 @@ export function compareSets(a, b) {
 }
 
 export function sessionSummary(journal, session) {
-  const earlier = workoutRecords(journal, session.id).filter((set) => set.date <= session.date &&
-    (set.sessionId === null || journal.sessions[set.sessionId]?.finishedAt <= session.finishedAt));
+  const earlier = workoutRecords(journal, session.id).filter((set) => set.sessionId && set.date <= session.date &&
+    journal.sessions[set.sessionId]?.finishedAt <= session.finishedAt);
   const previous = new Map();
-  const best = new Map();
-  const update = (map, set) => {
-    const key = exerciseKey(set.name);
-    if (!map.has(key) || compareSets(set, map.get(key)) > 0) map.set(key, set);
-  };
-  for (const set of earlier) update(previous, set);
+  for (const set of earlier) {
+    const key = exerciseIdentity(set.name, set.variant);
+    const group = previous.get(key) ?? [];
+    group.push(set);
+    previous.set(key, group);
+  }
+  const improvements = new Map();
   let count = 0;
+  let warmups = 0;
   let volume = 0;
   for (const exercise of session.exercises) {
-    for (const set of exercise.sets.filter((set) => set.done)) {
+    const key = exerciseIdentity(exercise.name, exercise.variant);
+    const group = previous.get(key) ?? [];
+    for (const set of exercise.sets.filter((item) => item.done)) {
+      if (set.warmup) { warmups++; continue; }
       count++;
       volume += set.kg * set.reps;
-      update(best, {...set, name: exercise.name});
+      const weightMatches = group.filter((entry) => entry.kg === set.kg);
+      const repMatches = group.filter((entry) => entry.reps === set.reps);
+      const better = weightMatches.length && weightMatches.every((entry) => entry.reps < set.reps) ||
+        repMatches.length && repMatches.every((entry) => entry.kg < set.kg);
+      if (better && (!improvements.has(key) || compareSets(set, improvements.get(key)) > 0)) {
+        improvements.set(key, {...set, name: exercise.name, variant: exercise.variant, exerciseId: exercise.id});
+      }
     }
   }
-  const records = [...best].filter(([key, set]) => !previous.has(key) || compareSets(set, previous.get(key)) > 0)
-    .map(([, set]) => set);
-  return {count, volume, records};
+  const records = [...improvements.values()];
+  return {count, warmups, volume, records};
 }

@@ -1,11 +1,15 @@
-const CACHE = 'kachalko-stage1-v1';
+const CACHE = 'kachalko-app-v3';
 const base = new URL('./', self.location);
+const version = 'release3';
+const modules = [
+  'app.js', 'appointments.js', 'bootstrap.js', 'calendar.js', 'chart.js', 'day-view.js', 'diary.js', 'icons.js',
+  'insights.js', 'logs.js', 'plan-view.js', 'products.js', 'program.js', 'quick.js', 'recipe-view.js', 'recipes.js',
+  'reports.js', 'review-view.js', 'sleep.js', 'storage.js', 'training-view.js', 'view.js', 'workout.js',
+];
 const assets = [
-  './', './public/styles.css?v=stage1', './public/icon-192.png', './src/app.js?v=stage1',
-  './src/calendar.js?v=stage1', './src/chart.js?v=stage1', './src/day-view.js', './src/diary.js?v=stage1', './src/icons.js',
-  './src/logs.js?v=stage1', './src/products.js', './src/program.js', './src/quick.js?v=stage1', './src/reports.js',
-  './src/storage.js?v=stage1', './src/training-view.js', './src/view.js', './src/workout.js',
-  './widget/', './widget/setup.js?v=stage1', './widget/style.css', './widget/scriptable.txt',
+  './', './manifest.webmanifest', './public/icon-192.png', './public/app-icon-192.png', './public/app-icon-512.png',
+  './public/styles.css?v=' + version, ...modules.map((file) => './src/' + file + '?v=' + version),
+  './widget/', './widget/setup.js?v=' + version, './widget/style.css', './widget/scriptable.txt',
 ].map((path) => new URL(path, base).href);
 const assetPaths = new Set(assets.map((url) => new URL(url).pathname));
 
@@ -20,7 +24,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((key) => key.startsWith('kachalko-stage1-') && key !== CACHE).map((key) => caches.delete(key)));
+    await Promise.all(keys.filter((key) => (key.startsWith('kachalko-stage1-') || key.startsWith('kachalko-app-')) && key !== CACHE).map((key) => caches.delete(key)));
     await self.clients.claim();
   })());
 });
@@ -33,9 +37,11 @@ self.addEventListener('fetch', (event) => {
     const cache = await caches.open(CACHE);
     const fallback = () => cache.match(url.pathname.endsWith('/index.html') ? base.href : event.request, {ignoreSearch: true});
     if (event.request.mode === 'navigate') {
-      try { return await fetch(event.request); }
-      catch { return (await fallback()) ?? Response.error(); }
+      try {
+        const response = await fetch(event.request);
+        return response.ok ? response : (await fallback()) ?? response;
+      } catch { return (await fallback()) ?? Response.error(); }
     }
-    return (await fallback()) ?? fetch(event.request);
+    return (await cache.match(event.request)) ?? fetch(event.request);
   })());
 });

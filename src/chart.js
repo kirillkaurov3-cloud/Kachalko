@@ -1,4 +1,4 @@
-export function drawWeight(canvas, points, dateLabel, {dates = points.map(({date}) => date), color = '#d7aff6'} = {}) {
+export function drawWeight(canvas, points, dateLabel, {dates = points.map(({date}) => date), color = '#e2986e', trend = [], connected = true} = {}) {
   const box = canvas.getBoundingClientRect();
   const width = Math.floor(box.width);
   const height = Math.floor(box.height);
@@ -13,7 +13,7 @@ export function drawWeight(canvas, points, dateLabel, {dates = points.map(({date
   const right = width - 18;
   const top = 14;
   const bottom = height - 31;
-  const values = points.map(({value}) => value);
+  const values = [...points, ...trend].map(({value}) => value);
   const padding = Math.max(0.5, (Math.max(...values) - Math.min(...values)) * 0.18);
   const low = Math.max(0, Math.floor(Math.min(...values) - padding));
   const high = Math.ceil(Math.max(...values) + padding);
@@ -28,31 +28,43 @@ export function drawWeight(canvas, points, dateLabel, {dates = points.map(({date
   for (let tick = 0; tick <= 4; tick++) {
     const value = low + (high - low) * tick / 4;
     const line = y(value);
-    ctx.strokeStyle = '#313733';
+    ctx.strokeStyle = '#3e3936';
     ctx.beginPath();
     ctx.moveTo(left, line);
     ctx.lineTo(right, line);
     ctx.stroke();
-    ctx.fillStyle = '#adb9b0';
+    ctx.fillStyle = '#c9beb6';
     ctx.fillText(value.toLocaleString('ru-RU', {maximumFractionDigits: 1}), left - 8, line);
   }
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#adb9b0';
+  ctx.fillStyle = '#c9beb6';
   const tickCount = Math.min(dates.length, width < 360 ? 4 : 6);
   for (let tick = 0; tick < tickCount; tick++) {
     const date = dates[tickCount === 1 ? 0 : Math.round(tick * (dates.length - 1) / (tickCount - 1))];
     ctx.fillText(dateLabel(date), Math.max(26, Math.min(width - 26, x(date))), bottom + 20);
   }
   ctx.beginPath();
-  points.forEach((point, index) => index ? ctx.lineTo(x(point.date), y(point.value)) : ctx.moveTo(x(point.date), y(point.value)));
+  if (connected) points.forEach((point, index) => index ? ctx.lineTo(x(point.date), y(point.value)) : ctx.moveTo(x(point.date), y(point.value)));
   ctx.strokeStyle = color;
   ctx.lineWidth = 2.5;
   ctx.lineJoin = 'round';
   ctx.stroke();
+  if (trend.length) {
+    ctx.beginPath();
+    trend.forEach((point, index) => index ? ctx.lineTo(x(point.date), y(point.value)) : ctx.moveTo(x(point.date), y(point.value)));
+    ctx.strokeStyle = '#c7b9ac';
+    ctx.setLineDash([6, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (trend.length === 1) {
+      ctx.strokeRect(x(trend[0].date) - 5, y(trend[0].value) - 5, 10, 10);
+    }
+  }
   for (const point of points) {
     ctx.beginPath();
     ctx.arc(x(point.date), y(point.value), 4, 0, Math.PI * 2);
     ctx.fillStyle = color;
     ctx.fill();
   }
+  return points.map((point) => [x(point.date), y(point.value)]);
 }

@@ -1,4 +1,4 @@
-import {localDate} from './calendar.js?v=stage1';
+import {localDate} from './calendar.js?v=release3';
 
 const characters = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
 export const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => characters[char]);

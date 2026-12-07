@@ -1,9 +1,10 @@
-import {addDays, monthStart, shiftMonth, weekStart} from './calendar.js?v=stage1';
-import {fuelValues} from './diary.js?v=stage1';
-import {NUTRIENTS, sumNutrition} from './logs.js?v=stage1';
-import {plannedWorkout} from './program.js';
-import {compareSets, exerciseKey, workoutRecords} from './workout.js';
-import {dateControl, duration, escape, number, setLabel, shortDate} from './view.js';
+import {addDays, monthStart, shiftMonth, weekStart} from './calendar.js?v=release3';
+import {fuelValues} from './diary.js?v=release3';
+import {NUTRIENTS, sumNutrition} from './logs.js?v=release3';
+import {sessionsOnPlan} from './appointments.js?v=release3';
+import {bodyWeightPoints, compareExerciseSets, compareRecent, exerciseHistory, exerciseOptions, periodStats, periods, recordsFor} from './insights.js?v=release3';
+import {changeLabel, goalsPanel, reviewPanel, sourceButtons, trainingAction} from './review-view.js?v=release3';
+import {dateControl, decimalText, duration, escape, number, setLabel, shortDate} from './view.js?v=release3';
 
 export function reportDays(date, period) {
   const first = period === 'month' ? monthStart(date) : weekStart(date);
@@ -18,9 +19,9 @@ export function report(journal, dates, today) {
   const sessions = Object.values(journal.sessions).filter(({date}) => included.has(date));
   const finished = sessions.filter(({finishedAt}) => finishedAt !== null);
   const legacy = dates.filter((date) => journal.days[date]?.lifts?.length);
-  const trained = new Set([...finished.map(({date}) => date), ...legacy]);
-  const missed = dates.filter((date) => date < today && !trained.has(date) &&
-    !sessions.some((session) => session.date === date) && plannedWorkout(date, journal.program)).length;
+  const loggedSlots = new Set(sessions.map(({planDate, date}) => planDate ?? date));
+  const missed = dates.filter((date) => date < today && !legacy.includes(date)).flatMap((date) => sessionsOnPlan(journal, date))
+    .filter(({source}) => !loggedSlots.has(source)).length;
   const rows = dates.map((date) => {
     const day = journal.days[date] ?? {};
     return {date, sleep: day.sleep, weight: day.weight, nutrition: day.foods?.length ? sumNutrition(day.foods) : null,
@@ -48,76 +49,148 @@ export function weightSeries(journal, dates) {
   return {weight: measurements.filter(({date}) => included.has(date)), trend: trend.filter(({date}) => included.has(date))};
 }
 
+const metrics = {exercise: 'Упражнение', weight: 'Вес тела', sleep: 'Сон', nutrition: 'Питание'};
+
 function chart(name, points, caption) {
   if (!points.length) return '';
-  return `<canvas class="stage-chart" data-chart="${name}" role="img" aria-label="${caption}"></canvas>`;
+  const canvas = `<canvas class="stage-chart" data-chart="${name}" role="img" aria-label="${caption}"></canvas>`;
+  if (name !== 'exercise') return canvas;
+  return `<div class="chart-wrap">${canvas}
+    ${points.map((point, index) => `<button type="button" class="chart-point" data-chart-point="${index}" ${trainingAction(point)}
+      aria-label="${shortDate(point.date)} · ${setLabel(point)} · Открыть тренировку"></button>`).join('')}
+    </div>`;
 }
 
-export function progressPage(journal, date, period, selection, today) {
-  const dates = reportDays(date, period);
-  const range = shortDate(dates[0]) + ' – ' + shortDate(dates.at(-1));
-  const current = report(journal, dates, today);
-  const week = report(journal, reportDays(today, 'week'), today);
-  const sets = workoutRecords(journal);
-  const choices = new Map(sets.map((set) => [exerciseKey(set.name), set.name]));
-  const chosen = choices.has(selection) ? selection : choices.keys().next().value;
-  const best = new Map();
-  const datesInPeriod = new Set(dates);
-  for (const set of sets) {
-    if (!datesInPeriod.has(set.date) || exerciseKey(set.name) !== chosen) continue;
-    if (!best.has(set.date) || compareSets(set, best.get(set.date)) > 0) best.set(set.date, set);
+const range = (dates) => dates.length ? shortDate(dates[0]) + ' – ' + shortDate(dates.at(-1)) : 'Нет прошедших дней';
+
+function exerciseReport(journal, dates, earlier, selection, filters, options) {
+  if (!options.size) return {points: [], html: '<p class="empty-note">Заверши первую тренировку с рабочими подходами.</p><a class="quiet-link" href="#workout">К тренировке</a>'};
+  const id = options.has(selection) ? selection : journal.pins.find((pin) => options.has(pin)) ?? options.keys().next().value;
+  const included = new Set(dates);
+  const {work, legacy} = exerciseHistory(journal, id);
+  const selected = work.filter(({date}) => included.has(date));
+  const recent = work.filter(({date}) => date <= dates.at(-1)).slice(-8).reverse();
+  const reps = filters.reps ?? recent[0]?.reps ?? 8;
+  const kg = filters.kg ?? recent[0]?.kg ?? 60;
+  const records = recordsFor(selected, reps, kg);
+  const previous = work.filter(({date}) => earlier.includes(date));
+  const baseline = recordsFor(previous, reps, kg);
+  const changeByPeriod = compareExerciseSets(previous, selected);
+  const change = compareRecent(work.filter(({date}) => date <= dates.at(-1)));
+  const pointsByDate = new Map();
+  for (const set of selected) {
+    if (set.kg !== kg) continue;
+    if (!pointsByDate.has(set.date) || set.reps >= pointsByDate.get(set.date).reps) {
+      pointsByDate.set(set.date, {...set, value: set.reps});
+    }
   }
-  const exercise = [...best.values()].sort((a, b) => a.date.localeCompare(b.date))
-    .map((set) => ({...set, value: set.kg}));
-  const {weight, trend} = weightSeries(journal, dates);
-  return {
-    charts: {exercise, weight, trend}, dates,
-    html: `<section class="panel stage-panel">
-      <div class="stage-section-head"><h2>${range}</h2><div class="entry-actions">
-        <button class="soft-button" type="button" data-action="progress-period" data-value="week" aria-pressed="${period === 'week'}">Неделя</button>
-        <button class="soft-button" type="button" data-action="progress-period" data-value="month" aria-pressed="${period === 'month'}">Месяц</button></div></div>
+  const points = [...pointsByDate.values()];
+  const legacyRows = legacy.filter(({date}) => included.has(date));
+  const pin = journal.pins.includes(id);
+  const link = (set) => `<button type="button" class="soft-button workout-point-link" ${trainingAction(set)}><span>${shortDate(set.date)}</span>
+    <strong>${setLabel(set)}</strong><span aria-hidden="true">↗</span></button>`;
+  return {points, html: `
+    <div class="entry-actions pinned-exercises">${journal.pins.filter((key) => options.has(key)).map((key) =>
+      `<button type="button" class="soft-button" data-action="select-pinned" data-value="${escape(key)}" aria-pressed="${id === key}">${escape(options.get(key).label)}</button>`).join('')}</div>
+    <div class="stage-section-head"><label class="exercise-picker">Упражнение<select data-exercise-choice>
+      ${[...options].map(([key, {label}]) => `<option value="${escape(key)}" ${key === id ? 'selected' : ''}>${escape(label)}</option>`).join('')}</select></label>
+      <button class="soft-button" type="button" data-action="pin-exercise" data-value="${escape(id)}" aria-pressed="${pin}">${pin ? 'Открепить' : 'Закрепить'}</button></div>
+    <form class="inline-editor" data-form="exercise-filters">
+      <label>Повторов для рекорда<input type="number" name="reps" min="1" max="1000" inputmode="numeric" value="${reps}" required></label>
+      <label>Вес для графика, кг<input name="kg" inputmode="decimal" value="${decimalText(kg)}" required></label>
+      <button class="soft-button" type="submit">Применить</button>
+    </form>
+    <div class="metric-layout"><div><h3>Повторы на ${number(kg)} кг</h3>
+      ${chart('exercise', points, 'Лучшее число повторов за день при выбранном весе') || '<p class="empty-note">За период нет рабочих подходов с таким весом.</p>'}
+      ${points.length ? `<details class="entry-details"><summary>Значения графика</summary><ul class="plain-list">${points.map((set) => `<li>${link(set)}</li>`).join('')}</ul></details>` : ''}</div>
+      <div class="comparison-stack"><h3>Лучшее за период</h3>
+        <p>Вес на ${reps} повт. · <strong>${records.weight ? number(records.weight.kg) + ' кг' : '—'}</strong></p>
+        <p>Повторы на ${number(kg)} кг · <strong>${records.reps ? records.reps.reps : '—'}</strong></p>
+        ${baseline.reps || baseline.weight ? `<p class="muted">Предыдущий период ·
+          ${baseline.weight ? number(baseline.weight.kg) + ' кг на ' + reps + ' повт.' : '—'} /
+          ${baseline.reps ? baseline.reps.reps + ' повт. на ' + number(kg) + ' кг' : '—'}</p>` : ''}
+        ${changeByPeriod ? `<details class="entry-details"><summary>Сопоставление периодов</summary>
+          <p>${changeLabel(changeByPeriod)}</p>${sourceButtons(changeByPeriod)}</details>` : ''}
+        <h3>Последнее сравнение</h3>
+        ${change ? `<p>${changeLabel(change)}</p>${sourceButtons(change)}` : recent.length ? '<p class="muted">Первый результат — исходная точка.</p>' : ''}
+      </div></div>
+    ${recent.length ? `<details class="entry-details"><summary>Последние рабочие подходы</summary><ul class="plain-list">${recent.map((set) => `<li>${link(set)}</li>`).join('')}</ul></details>` : ''}
+    ${legacyRows.length ? `<details class="entry-details"><summary>Старые подходы · тип неизвестен</summary><ul class="plain-list">${legacyRows.map((set) => `<li>${link(set)}</li>`).join('')}</ul></details>` : ''}`};
+}
+
+function readings(rows, kind) {
+  return `<details class="entry-details"><summary>${kind === 'sleep' ? 'Ночи и время сна' : 'Значения по дням'}</summary>
+    <ul class="plain-list readings">${rows.map((entry) => {
+      const {date, sleepInfo} = entry;
+      const value = kind === 'sleep' ? (entry.sleep == null ? '—' : duration(entry.sleep))
+        : kind === 'weight' ? (entry.weight == null ? '—' : number(entry.weight) + ' кг')
+        : entry.macros ? number(entry.macros.kcal) + ' ккал · ' + (entry.foodComplete ? 'полный' : 'неполный') : '—';
+      return `<li><div><span>${shortDate(date)}</span> <strong>${value}</strong>
+        ${kind === 'sleep' && sleepInfo ? `<small>${[sleepInfo.bed, sleepInfo.wake].map((time) => time || '—').join(' → ')}
+          ${sleepInfo.feeling ? ' · ' + escape(sleepInfo.feeling) : ''}</small>` : ''}</div>
+        <button type="button" class="soft-button" data-action="open-day-page" data-page="${kind}" data-value="${date}">${value === '—' ? 'Записать' : 'Открыть'}</button></li>`;
+    }).join('')}</ul></details>`;
+}
+
+export function progressPage(journal, date, mode, selection, today, {metric = 'exercise', filters = {}} = {}) {
+  const window = periods(date, mode, today);
+  const {current: dates, previous: earlier} = window;
+  const current = periodStats(journal, dates);
+  const previous = periodStats(journal, earlier);
+  const options = exerciseOptions(journal);
+  const sessions = report(journal, dates, today);
+  const comparison = `<p class="muted">Для сравнения · ${range(earlier)}. Завершено тренировок · ${current.workouts} и ${previous.workouts}.</p>`;
+  let points = [];
+  let trend = [];
+  let detail = '';
+  if (metric === 'exercise') {
+    ({points, html: detail} = exerciseReport(journal, dates, earlier, selection, filters, options));
+  } else if (metric === 'weight') {
+    ({points, trend} = bodyWeightPoints(journal, dates));
+    detail = `<div class="metric-layout"><div>${chart('weight', points, 'Фактические замеры и скользящее среднее веса тела') ||
+      '<p class="empty-note">Пока нет замеров за период.</p>'}
+      <p class="chart-legend"><span>● Замеры</span><span class="trend-legend">━ Среднее за 7 дней</span></p></div>
+      <div class="comparison-stack"><h3>Средний вес</h3>
+        <p class="report-metric">${current.weightAverage == null ? 'Мало записей' : number(current.weightAverage) + ' кг'}</p>
+        <p>За последние 7 дней периода · ${current.weightCount} замеров. Для среднего нужно 3.</p>
+        ${current.weightAverage != null && previous.weightAverage != null ? `<p>Раньше · ${number(previous.weightAverage)} кг по ${previous.weightCount} замерам.</p>` :
+          `<p class="muted">В предыдущем периоде · ${previous.weightCount} замеров.</p>`}
+        <a class="quiet-link" href="#weight">Записать вес тела</a></div></div>${readings(current.rows, 'weight')}`;
+  } else if (metric === 'sleep') {
+    points = current.rows.filter(({sleep}) => sleep != null).map(({date, sleep}) => ({date, value: sleep / 60}));
+    detail = `<div class="metric-layout"><div>${chart('sleep', points, 'Длительность сна в часах по датам пробуждения') ||
+      '<p class="empty-note">Пока нет записей сна.</p>'}</div>
+      <div class="comparison-stack"><h3>Средняя длительность</h3>
+      <p class="report-metric">${current.sleepCount ? duration(Math.round(current.sleepAverage)) : '—'}</p>
+      <p>Записаны ${current.sleepCount} из ${dates.length} ночей.</p>
+      ${current.sleepCount >= 3 && previous.sleepCount >= 3 ? `<p>Раньше · ${duration(Math.round(previous.sleepAverage))} по ${previous.sleepCount} ночам.</p>` :
+        `<p class="muted">Мало записей для сравнения. Нужно от 3 ночей в каждом периоде. В предыдущем · ${previous.sleepCount}.</p>`}
+      <a class="quiet-link" href="#sleep">Записать сон</a></div></div>${readings(current.rows, 'sleep')}`;
+  } else {
+    points = current.rows.filter(({macros}) => macros).map(({date, macros}) => ({date, value: macros.kcal}));
+    detail = `<div class="metric-layout"><div>${chart('nutrition', points, 'Записанные калории по дням') ||
+      '<p class="empty-note">Пока нет порций за период.</p>'}</div><div class="comparison-stack"><h3>Средние КБЖУ по полным дням</h3>
+      ${current.completeCount ? fuelValues(current.macros) : '<p class="muted">Мало данных по полным дням.</p>'}
+      <p>Дней с любыми порциями · ${current.foodCount} из ${dates.length}. Полных · ${current.completeCount}.</p>
+      ${previous.completeCount ? `<p>Раньше · ${number(previous.macros.kcal)} ккал в среднем по ${previous.completeCount} полным дням.</p>` :
+        '<p class="muted">В предыдущем периоде нет полных дней с порциями.</p>'}
+      <a class="quiet-link" href="#nutrition">Открыть дневник питания</a></div></div>${readings(current.rows, 'nutrition')}`;
+  }
+  return {charts: {[metric]: points}, trend, dates,
+    html: `<section class="panel stage-panel progress-period">
+      <div class="stage-section-head"><h2>${range(dates)}</h2>
+      <div class="entry-actions">${[['week', 'Неделя'], ['month', 'Месяц'], ['quarter', '12 недель']].map(([key, label]) =>
+        `<button class="soft-button" type="button" data-action="progress-period" data-value="${key}" aria-pressed="${mode === key}">${label}</button>`).join('')}</div></div>
       ${dateControl(date, 'Дата внутри периода')}
+      ${comparison}
+      ${dates.length ? `<details class="entry-details"><summary>Тренировки за период</summary>
+        <p>Пропущено по текущему плану · ${sessions.missed}. Черновики · ${sessions.drafts}. Старые записи · ${sessions.legacy}.</p>
+        <ul class="plain-list">${sessions.finished.map((session) => `<li><button class="soft-button" type="button" data-action="show-session" data-value="${session.id}">
+          ${shortDate(session.date)} · ${escape(session.name)}</button></li>`).join('')}</ul></details>` : ''}
     </section>
-    <section class="panel stage-panel"><h2>Итог текущей недели</h2>
-      <p>Завершено тренировок · <strong>${week.completed}</strong>. Дней с рассчитанными КБЖУ · <strong>${week.foodCount}</strong>.
-      ${week.sleepCount ? `Средний сон · <strong>${duration(week.sleepAverage)}</strong>. Дней с записью сна · <strong>${week.sleepCount}</strong>.` : 'Записей сна пока нет.'}</p>
-    </section>
-    <div class="report-grid">
-      <section class="panel stage-panel"><h2>Тренировки</h2>
-        <dl class="report-facts"><div><dt>Завершено</dt><dd>${current.completed}</dd></div><div><dt>Черновики</dt><dd>${current.drafts}</dd></div>
-          <div><dt>Пропущено по текущему плану</dt><dd>${current.missed}</dd></div>
-          ${current.legacy ? `<div><dt>Дни со старыми подходами</dt><dd>${current.legacy}</dd></div>` : ''}</dl>
-        ${current.finished.length ? `<details class="entry-details"><summary>Завершённые тренировки</summary>
-          <ul class="plain-list">${current.finished.slice().sort((a, b) => b.date.localeCompare(a.date)).map((session) =>
-          `<li><button class="soft-button" type="button" data-action="show-session" data-value="${session.id}">${shortDate(session.date)} · ${escape(session.name)}</button></li>`).join('')}</ul></details>` : ''}
-        ${choices.size ? `<label class="exercise-picker">Упражнение<select data-exercise-choice>
-          ${[...choices].map(([key, name]) => `<option value="${escape(key)}" ${key === chosen ? 'selected' : ''}>${escape(name)}</option>`).join('')}</select></label>` : ''}
-        ${exercise.length ? `<h3>Лучший подход за день</h3>${chart('exercise', exercise, 'Динамика рабочего веса в килограммах')}
-          <ul class="plain-list">${exercise.map((set) => `<li><span>${shortDate(set.date)}</span><strong>${setLabel(set)}</strong></li>`).join('')}</ul>` :
-          '<p class="empty-note">Пока нет записей упражнения за период</p>'}
-      </section>
-      <section class="panel stage-panel"><h2>Вес тела</h2>
-        ${weight.length ? `<h3>Фактические замеры · ${weight.length}</h3>${chart('weight', weight, 'Фактические замеры веса тела в килограммах')}
-          <ul class="plain-list">${weight.map((point) => `<li><span>${shortDate(point.date)}</span><strong>${number(point.value)} кг</strong></li>`).join('')}</ul>` :
-          '<p class="empty-note">Пока нет замеров за период</p>'}
-        ${trend.length ? `<h3>Тренд · среднее трёх последних замеров</h3>${chart('trend', trend, 'Скользящее среднее веса тела в килограммах')}
-          <p>На ${shortDate(trend.at(-1).date)} · <strong>${number(trend.at(-1).value)} кг</strong></p>` : ''}
-      </section>
-      <section class="panel stage-panel"><h2>Средний сон</h2>
-        <p class="report-metric">${duration(current.sleepAverage)}</p><p class="muted">Дней с записью · ${current.sleepCount} из ${dates.length}</p>
-        <p>Сон от 8 ч · ${current.rows.filter(({sleep}) => sleep >= 480).length} ${current.sleepCount ? 'из ' + current.sleepCount + ' с записью' : ''}</p>
-      </section>
-      <section class="panel stage-panel"><h2>Средние КБЖУ</h2>
-        ${current.foodCount ? fuelValues(current.nutrients) : '<p class="empty-note">Пока нет записей</p>'}
-        <p class="muted">Дней с рассчитанными КБЖУ · ${current.foodCount} из ${dates.length}</p>
-      </section>
-    </div>
-    <details class="panel stage-panel entry-details"><summary>Данные по дням</summary>
-      <table class="report-table"><thead><tr><th>Дата</th><th>Трен.</th><th>Ккал</th><th>Сон</th><th>Вес, кг</th></tr></thead>
-      <tbody>${current.rows.map(({date, workouts, hasDraft, hasLegacy, nutrition, sleep, weight}) =>
-        `<tr><th scope="row">${shortDate(date)}</th><td>${workouts || (hasDraft ? 'Черн.' : hasLegacy ? 'Старая' : '—')}</td>
-          <td>${nutrition ? number(nutrition.kcal) : '—'}</td><td>${duration(sleep)}</td><td>${weight == null ? '—' : number(weight)}</td></tr>`).join('')}</tbody></table>
-      <p class="muted">Прочерк обозначает день без записи по показателю.</p>
-    </details>`,
-  };
+    <section class="panel stage-panel metric-panel"><div class="entry-actions metric-tabs">${Object.entries(metrics).map(([key, label]) =>
+      `<button class="soft-button" type="button" data-action="progress-metric" data-value="${key}" aria-pressed="${metric === key}">${label}</button>`).join('')}</div>
+      ${detail}</section>
+    ${reviewPanel(journal, today)}
+    ${goalsPanel(journal, today, options)}`};
 }

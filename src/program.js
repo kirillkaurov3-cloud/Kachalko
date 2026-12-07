@@ -1,4 +1,4 @@
-import {addDays, FIRST_DAY, isDate, TRAININGS} from './calendar.js?v=stage1';
+import {addDays, FIRST_DAY, isDate, TRAININGS} from './calendar.js?v=release3';
 
 const exercises = [
   ['Тяга верхнего блока', 'Тяга горизонтального блока', 'Разгибание рук на блоке'],

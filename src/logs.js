@@ -1,4 +1,4 @@
-import {addDays, FOOD, monthStart, shiftMonth, weekStart} from './calendar.js?v=stage1';
+import {addDays, FOOD, monthStart, shiftMonth, weekStart} from './calendar.js?v=release3';
 
 export const NUTRIENTS = [
   {key: 'kcal', label: 'Калории', unit: 'ккал', max: 1000},

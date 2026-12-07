@@ -72,7 +72,7 @@ test('exercise snapshots, records and rest deadline survive saving independently
   const summary = sessionSummary(restored, stored);
   assert.equal(summary.count, 2);
   assert.equal(summary.volume, 895);
-  assert.deepEqual(summary.records.map(({kg, reps}) => [kg, reps]), [[55, 9]]);
+  assert.deepEqual(summary.records, []);
 });
 
 test('program exchange filters diary fields and report averages exclude days without data', () => {

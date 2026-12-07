@@ -449,3 +449,49 @@ a { color: inherit; text-decoration: none; }
   .set-row { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
   .set-caption { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
 }
+
+/* Training log, cooked portions and scheduling */
+.stage-main .rest-timer .soft-button { padding-inline: .62rem; }
+.workout-note { display: grid; gap: .22rem; }
+.prior-sets { padding: .56rem .65rem; border-radius: .62rem; background: #222b23; }
+.prior-sets small { color: var(--secondary); }
+.prior-sets ul { display: flex; flex-wrap: wrap; gap: .26rem .65rem; list-style: none; margin: .28rem 0; padding: 0; }
+.prior-sets li { color: var(--lime); font-variant-numeric: tabular-nums; }
+.progression-hint { border: 1px solid #536a3d; background: #293823; border-radius: .68rem; padding: .68rem; }
+.progression-hint > * + * { margin-top: .32rem; }
+.progression-hint p { font-size: .88rem; color: var(--secondary); }
+.set-row.next-set { box-shadow: inset .19rem 0 var(--lime); }
+.set-options { display: flex; flex-wrap: wrap; grid-column: 1 / -1; align-items: center; gap: .35rem .7rem; }
+.set-options .warmup-check { display: inline-flex; gap: .35rem; align-items: center; cursor: pointer; min-height: 44px; }
+.stage-main .warmup-check input[type=checkbox] { width: 1.12rem; height: 1.12rem; min-height: 0; accent-color: var(--lime); margin: 0; }
+.exercise-result { border-top: 1px solid var(--line); padding-top: .6rem; }
+.exercise-result h4 { margin: 0; overflow-wrap: anywhere; }
+.chart-wrap { position: relative; }
+.chart-point { display: none; position: absolute; transform: translate(-50%, -50%); width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; padding: 0; }
+.chart-point[data-positioned] { display: block; }
+.chart-point:hover, .chart-point:focus-visible { background: #d7aff633; outline: 1px solid var(--lavender); outline-offset: -6px; }
+.workout-point-link { width: 100%; justify-content: space-between; }
+.recipe-editor, .recipe-ingredients { display: grid; gap: .65rem; }
+.recipe-editor .entry-fields { align-items: flex-end; }
+.recipe-editor .entry-fields label, .recipe-portion .entry-fields label { flex: 1 1 9rem; }
+.ingredient-editor { border-top: 1px solid var(--line); padding-top: .7rem; }
+.ingredient-results { max-height: 10rem; overflow: auto; }
+.day-plans { display: grid; gap: .85rem; }
+.day-plan-slot { display: grid; gap: .65rem; justify-items: start; width: 100%; }
+.day-plan-slot + .day-plan-slot { border-top: 1px solid var(--line); padding-top: .75rem; }
+.day-plan-slot .training-callout { width: 100%; }
+.training-callout .appointment-time { margin-bottom: .65rem; }
+.rest-callout button { margin-top: .6rem; }
+.appointment-panel { width: 100%; }
+.appointment-panel > * + *, .plan-preview > * + * { margin-top: .5rem; }
+.appointment-panel p { overflow-wrap: anywhere; }
+.plan-preview { padding: .7rem; border: 1px solid var(--line); border-radius: .65rem; background: #202821; }
+.plan-preview textarea { display: block; }
+@media (max-width: 700px) {
+  .workout-typing .stage-nav, .workout-typing .notice[data-error=false] { visibility: hidden; }
+  .workout-typing .rest-timer { position: static; }
+  .set-row input { scroll-margin-block: .65rem; }
+}
+.set-next-label, .set-done-label, .next-set .set-previous-label, .set-done .set-previous-label { display: none; }
+.next-set .set-next-label, .set-done .set-done-label { display: inline; }
+[hidden] { display: none !important; }

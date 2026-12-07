@@ -1,7 +1,7 @@
-import {WEIGH_IN_DAY} from '../src/calendar.js?v=stage1';
-import {icon} from '../src/icons.js';
-import {DEFAULT_PROGRAM, nextWorkout, plannedWorkout} from '../src/program.js';
-import {readJournal} from '../src/storage.js?v=stage1';
+import {WEIGH_IN_DAY} from '../src/calendar.js?v=release3';
+import {icon} from '../src/icons.js?v=release3';
+import {DEFAULT_PROGRAM, nextWorkout, plannedWorkout} from '../src/program.js?v=release3';
+import {readJournal} from '../src/storage.js?v=release3';
 
 let program;
 try { program = readJournal(localStorage).program; }

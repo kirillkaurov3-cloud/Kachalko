@@ -1,7 +1,8 @@
-import {FOOD} from './calendar.js?v=stage1';
-import {cleanFood, cleanLift, NUTRIENTS, sumNutrition} from './logs.js?v=stage1';
-import {foodKey, quickProducts} from './quick.js?v=stage1';
-import {dateActions, decimal, escape, number} from './view.js';
+import {addDays, FOOD} from './calendar.js?v=release3';
+import {cleanFood, cleanLift, NUTRIENTS, sumNutrition} from './logs.js?v=release3';
+import {breakfastChoices} from './insights.js?v=release3';
+import {foodKey, quickProducts} from './quick.js?v=release3';
+import {dateActions, decimal, escape, longDate, number} from './view.js?v=release3';
 
 export function foodFromForm(values, id) {
   return cleanFood({
@@ -116,24 +117,67 @@ function foodGroups(day, favorites) {
   }).join('') || '<p class="empty-note">Пока нет записей</p>';
 }
 
+function yesterdayPanel(days, date, draft) {
+  const prior = addDays(date, -1);
+  const groups = breakfastChoices(days[prior]);
+  if (!groups.size) return '';
+  if (!draft) return `<button class="soft-button" type="button" data-action="repeat-yesterday">Повторить вчерашний приём</button>`;
+  return `<section class="panel stage-panel copy-meal-panel"><h2>Повторить вчерашний приём</h2>
+    <p class="muted">Из ${longDate(prior)} в ${longDate(date)}</p>
+    <div class="entry-actions">${[...groups.keys()].map((key) =>
+      `<button type="button" class="soft-button" data-action="choose-yesterday" data-value="${key}" aria-pressed="${key === draft.key}">${meals.get(key) ?? 'Без категории'}</button>`).join('')}</div>
+    <form class="diary-form" data-form="copy-yesterday">
+      <label>Приём пищи<select name="meal">${draft.key ? '' : '<option value="" selected>Без категории</option>'}${mealChoices(draft.key)}</select></label>
+      <div class="meal-portions">${draft.foods.map(({name, grams}, index) =>
+        decimalInput('portion-' + index, grams, name + ', г', 'copy-' + index)).join('')}</div>
+      <output aria-label="Итог с добавлением" data-copy-total></output>
+      <div class="entry-actions"><button class="soft-button diary-submit" type="submit">Добавить этот приём</button>
+        <button class="soft-button" type="button" data-action="cancel-copy-food">Отмена</button></div>
+    </form>
+  </section>`;
+}
+
+export function mealPortions(data, items) {
+  return items.map((food, index) => cleanFood({...food, grams: decimal(data.get('portion-' + index)), meal: data.get('meal')}));
+}
+
+export function refreshCopiedMeal(form, items, existing) {
+  const foods = mealPortions(new FormData(form), items);
+  const output = form.querySelector('[data-copy-total]');
+  output.innerHTML = foods.every(Boolean) ?
+    '<p class="muted">Добавится · ' + number(sumNutrition(foods).kcal) + ' ккал. Итог дня после добавления</p>' +
+      fuelValues(sumNutrition([...existing, ...foods])) : '';
+}
+
 export function nutritionPage(days, date, editing, options = {}) {
-  const {favorites = [], meals: templates = [], goals = {}, draftMeal = null, defaultMeal = 'breakfast'} = options;
+  const {favorites = [], meals: templates = [], goals = {}, draftMeal = null, defaultMeal = 'breakfast',
+    recipesHtml = '', foodAdd = false, foodCopy = null, foodUndo = null} = options;
   const day = days[date] ?? {};
   const foods = day.foods ?? [];
   const legacy = FOOD.some(({key}) => day[key]);
   const item = foods.find(({id}) => id === editing) ?? {};
+  const adding = foodAdd || item.id;
+  const yesterday = yesterdayPanel(days, date, foodCopy);
   return `<section class="panel nutrition-overview">
     <div><h2>КБЖУ за день</h2>${dateActions(date)}</div>
     ${foods.length ? fuelValues(sumNutrition(foods), goals) : `<p class="empty-note">${legacy ? 'Есть старые отметки без КБЖУ' : 'Пока нет записей'}</p>`}
+    <div class="entry-actions nutrition-actions">
+      <button class="soft-button diary-submit" type="button" data-action="toggle-add-food">${adding ? 'Закрыть добавление' : 'Добавить'}</button>
+      ${foodCopy ? '' : yesterday}
+    </div>
+    <label class="food-completed"><input type="checkbox" data-food-complete ${day.foodComplete ? 'checked' : ''}>
+      <span>День записан полностью</span></label>
+    <p class="muted">${day.foodComplete ? (foods.length ? 'Полный день' : 'Полный день · пока без порций') : 'Неполный день · показаны записанные порции'}</p>
   </section>
-  ${templates.length ? savedMeals(templates, draftMeal) : ''}
-  <div class="diary-grid fast-diary">
-    <section class="panel diary-panel">
-      <h2>${item.id ? 'Изменить порцию' : 'Записать продукт'}</h2>
+  ${foodUndo?.date === date ? `<div class="entry-actions food-undo"><p>Приём добавлен</p><button class="soft-button" type="button" data-action="undo-food">Отменить добавление</button></div>` : ''}
+  ${foodCopy ? yesterday : ''}
+  ${adding ? `<section class="panel diary-panel" id="food-picker">
+      <div class="stage-section-head"><h2>${item.id ? 'Изменить порцию' : 'Записать продукт'}</h2>
+        ${item.id ? '' : '<a class="quiet-link" href="#nutrition/recipes" data-action="jump-to-recipes">К рецептам ↓</a>'}</div>
       <form class="diary-form" data-form="food" novalidate>
-        ${item.id ? '' : `<label class="food-search"><span>Найти продукт</span>
+        ${item.id ? `<label>Дата порции<input type="date" name="entry-date" value="${date}" required></label>` : `<label class="food-search"><span>Найти продукт</span>
           <input type="search" data-food-query data-focus="food-query" placeholder="Например, рис или йогурт" autocomplete="off"></label>
-          <div class="quick-products" data-product-results>${productCards(days, '', favorites)}</div>`}
+          <p class="muted">Избранное, недавнее и справочник</p><div class="quick-products" data-product-results>${productCards(days, '', favorites)}</div>`}
         <label><span>Приём пищи</span><select name="meal" data-focus="food-meal">${item.id && !item.meal ? '<option value="" selected>Без категории</option>' : ''}${mealChoices(item.id ? item.meal : defaultMeal)}</select></label>
         <details class="entry-details" data-food-label>
           <summary>${item.id ? 'Название и КБЖУ на 100 г' : 'Свой продукт по этикетке'}</summary>
@@ -151,15 +195,15 @@ export function nutritionPage(days, date, editing, options = {}) {
           </div>
           <output aria-label="КБЖУ порции"></output>
         </div>
-        ${item.id ? '<div><button class="soft-button" type="button" data-action="cancel-log">Отмена</button></div>' : ''}
       </form>
       <p class="diary-note">Выбирай продукт в том виде, в котором его взвесил. <a href="https://fdc.nal.usda.gov/" rel="noopener" target="_blank">Справочник USDA</a></p>
-    </section>
-    <section class="panel diary-panel">
-      <h2>Порции за день</h2>
-      ${foodGroups(days[date] ?? {}, favorites)}
-    </section>
-  </div>
+  </section>
+  ${templates.length ? savedMeals(templates, draftMeal) : ''}
+  ${recipesHtml}` : ''}
+  <section class="panel diary-panel diary-day">
+    <h2>Порции за день</h2>
+    ${foodGroups(day, favorites)}
+  </section>
   <details class="panel stage-panel entry-details nutrition-goals"><summary>Дневные цели КБЖУ</summary>
     <form class="diary-form" data-form="goals">
       <div class="nutrient-inputs">${NUTRIENTS.map(({key,label,unit}) =>
