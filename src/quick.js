@@ -1,29 +1,28 @@
-import {schedule} from './calendar.js';
-import {recentEntries} from './logs.js';
+import {DEFAULT_PROGRAM, plannedWorkout} from './program.js';
+import {recentEntries} from './logs.js?v=stage1';
 import {PRODUCTS} from './products.js';
 
 const key = (name) => name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru').replaceAll('ё', 'е');
 
-export function quickProducts(days, query = '') {
+export const foodKey = (item) => [key(item.name), item.kcal, item.protein, item.fat, item.carbs].join('|');
+
+export function quickProducts(days, query = '', favorites = []) {
   const recent = recentEntries(days, 'foods', Infinity);
-  const known = new Set(recent.map(({name}) => key(name)));
+  const known = new Set();
   const words = key(query).split(' ').filter(Boolean);
-  return [...recent, ...PRODUCTS.filter(({name}) => !known.has(key(name)))]
-    .filter(({name}) => words.every((word) => key(name).includes(word)))
+  return [...favorites, ...recent, ...PRODUCTS]
+    .filter((item) => {
+      const match = words.every((word) => key(item.name).includes(word));
+      const id = foodKey(item);
+      if (!match || known.has(id)) return false;
+      known.add(id);
+      return true;
+    })
     .slice(0, words.length ? 14 : 6);
 }
 
-const PLAN_EXERCISES = {
-  'Трицепс и спина': ['Тяга верхнего блока', 'Тяга горизонтального блока', 'Разгибание рук на блоке', 'Скручивания'],
-  'Грудь и бицепс': ['Жим лёжа', 'Жим гантелей', 'Подъём гантелей на бицепс', 'Махи гантелями в стороны'],
-  'Ноги': ['Приседания', 'Жим ногами', 'Сгибание ног'],
-  'Пресс, плечи и трапеция': ['Скручивания', 'Жим гантелей сидя', 'Махи гантелями в стороны', 'Шраги'],
-};
-
 export function exerciseChoices(days, date) {
-  const training = schedule(date)?.training;
-  const planned = [...(PLAN_EXERCISES[training?.main] ?? [])];
-  if (training?.extra === 'Трапеция') planned.push('Шраги');
+  const planned = plannedWorkout(date, DEFAULT_PROGRAM)?.exercises.map(({name}) => name) ?? [];
   const past = Object.fromEntries(Object.entries(days).filter(([day]) => day <= date));
   const recent = recentEntries(past, 'lifts', 6).map(({name}) => name);
   const names = new Map([...planned, ...recent].map((name) => [key(name), name]));

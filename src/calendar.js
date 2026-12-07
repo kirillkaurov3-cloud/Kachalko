@@ -4,9 +4,9 @@ export const SLEEP_GOAL = 480;
 export const WEIGH_IN_DAY = 4;
 const OPENING_TRAINING = {main: 'Ноги', extra: ''};
 export const TRAININGS = [
-  { main: 'Трицепс и спина', extra: 'Пресс' },
-  { main: 'Грудь и бицепс', extra: 'Плечи' },
-  { main: 'Ноги', extra: 'Трапеция' },
+  { main: 'Трицепс и спина', extra: '' },
+  { main: 'Грудь и бицепс', extra: '' },
+  { main: 'Ноги', extra: '' },
   { main: 'Пресс, плечи и трапеция', extra: '' },
 ];
 export const FOOD = [
@@ -26,10 +26,13 @@ export function addDays(date, days) {
   return isoDay(new Date(dayMs(date) + days * DAY));
 }
 
-export function validDay(date) {
+export function isDate(date) {
   return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
-    date >= FIRST_DAY && date <= LAST_DAY && Number.isFinite(dayMs(date)) &&
-    addDays(date, 0) === date;
+    Number.isFinite(dayMs(date)) && addDays(date, 0) === date;
+}
+
+export function validDay(date) {
+  return isDate(date) && date >= FIRST_DAY && date <= LAST_DAY;
 }
 
 export function weekStart(date) {

@@ -18,13 +18,13 @@ test('dates keep separate local records and changes merge with previously saved 
   saveDay(browser, restDay, {dinner: true, weight: 70});
   assert.deepEqual(readDays(browser), {
     [firstDay]: {breakfast: true, snack2: true, sleep: 490, weight: 67.25},
-    [restDay]: {dinner: true},
+    [restDay]: {dinner: true, weight: 70},
   });
   assert.deepEqual(readDays(friend), {});
 
   saveDay(browser, firstDay, {breakfast: false, snack2: false, sleep: null, weight: null});
-  assert.deepEqual(readDays(browser), {[restDay]: {dinner: true}});
-  assert.throws(() => saveDay(browser, '2026-12-03', {breakfast: true}), RangeError);
+  assert.deepEqual(readDays(browser), {[restDay]: {dinner: true, weight: 70}});
+  assert.throws(() => saveDay(browser, '2026-02-30', {breakfast: true}), RangeError);
 });
 
 test('invalid saved fields do not enter the diary', () => {

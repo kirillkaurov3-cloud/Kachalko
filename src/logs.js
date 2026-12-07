@@ -1,4 +1,4 @@
-import {addDays, monthStart, shiftMonth, weekStart} from './calendar.js';
+import {addDays, FOOD, monthStart, shiftMonth, weekStart} from './calendar.js?v=stage1';
 
 export const NUTRIENTS = [
   {key: 'kcal', label: 'Калории', unit: 'ккал', max: 1000},
@@ -22,7 +22,8 @@ export function cleanFood(value) {
   if (!entry || !inRange(value.grams, 0.01, 100000) ||
       !NUTRIENTS.every(({key, max}) => inRange(value[key], 0, max))) return null;
   const nutrients = Object.fromEntries(NUTRIENTS.map(({key}) => [key, value[key]]));
-  return {...entry, grams: value.grams, ...nutrients};
+  const meal = FOOD.some(({key}) => key === value.meal) ? {meal: value.meal} : {};
+  return {...entry, grams: value.grams, ...nutrients, ...meal};
 }
 
 export function cleanLift(value) {

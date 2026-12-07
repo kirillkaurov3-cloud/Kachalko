@@ -1,23 +1,24 @@
-// Режим до ОГЭ — виджет для Scriptable.
+// Kachalko — виджет для Scriptable.
 const calendar = /* calendar data */ null;
 const now = new Date();
 const dayMs = 86_400_000;
 const day = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
 const first = Date.parse(calendar.firstDay + 'T00:00:00Z');
-const last = Date.parse(calendar.lastDay + 'T00:00:00Z');
+const last = calendar.ongoing ? Infinity : Date.parse(calendar.lastDay + 'T00:00:00Z');
+const interval = calendar.interval ?? 2;
 const offset = (day - first) / dayMs;
 const inRange = day >= first && day <= last;
 function trainingOn(time) {
-  const index = (time - first) / (2 * dayMs);
+  const index = (time - first) / (interval * dayMs);
   if (time < first || time > last || !Number.isInteger(index)) return null;
-  if (index === 0) return calendar.openingTraining;
-  return calendar.trainings[(index - 1) % calendar.trainings.length];
+  if (index === 0 && calendar.openingTraining) return calendar.openingTraining;
+  return calendar.trainings[(index - Number(Boolean(calendar.openingTraining))) % calendar.trainings.length];
 }
 
 const training = trainingOn(day);
 const weighIn = inRange && now.getDate() === calendar.weighInDay;
 
-const nextDay = day < first ? first : day + (offset % 2 === 0 ? 2 : 1) * dayMs;
+const nextDay = day < first ? first : day + (interval - offset % interval) * dayMs;
 const nextTraining = trainingOn(nextDay);
 const twoColumns = ['medium', 'large', 'extraLarge'].includes(config.widgetFamily) || !config.runsInWidget;
 

@@ -1,4 +1,4 @@
-export function drawWeight(canvas, points, dateLabel) {
+export function drawWeight(canvas, points, dateLabel, {dates = points.map(({date}) => date), color = '#d7aff6'} = {}) {
   const box = canvas.getBoundingClientRect();
   const width = Math.floor(box.width);
   const height = Math.floor(box.height);
@@ -17,10 +17,10 @@ export function drawWeight(canvas, points, dateLabel) {
   const padding = Math.max(0.5, (Math.max(...values) - Math.min(...values)) * 0.18);
   const low = Math.max(0, Math.floor(Math.min(...values) - padding));
   const high = Math.ceil(Math.max(...values) + padding);
-  const first = Date.parse(points[0].date);
-  const last = Date.parse(points.at(-1).date);
-  const x = (point) => first === last ? (left + right) / 2 :
-    left + (Date.parse(point.date) - first) / (last - first) * (right - left);
+  const first = Date.parse(dates[0]);
+  const last = Date.parse(dates.at(-1));
+  const x = (date) => first === last ? (left + right) / 2 :
+    left + (Date.parse(date) - first) / (last - first) * (right - left);
   const y = (value) => bottom - (value - low) / (high - low) * (bottom - top);
   ctx.font = '12px system-ui, sans-serif';
   ctx.textAlign = 'right';
@@ -38,18 +38,21 @@ export function drawWeight(canvas, points, dateLabel) {
   }
   ctx.textAlign = 'center';
   ctx.fillStyle = '#adb9b0';
-  const ticks = width < 400 && points.length > 4 ? points.filter((_, index) => index % 2 === 0 || index === points.length - 1) : points;
-  ticks.forEach((point) => ctx.fillText(dateLabel(point.date), Math.max(26, Math.min(width - 26, x(point))), bottom + 20));
+  const tickCount = Math.min(dates.length, width < 360 ? 4 : 6);
+  for (let tick = 0; tick < tickCount; tick++) {
+    const date = dates[tickCount === 1 ? 0 : Math.round(tick * (dates.length - 1) / (tickCount - 1))];
+    ctx.fillText(dateLabel(date), Math.max(26, Math.min(width - 26, x(date))), bottom + 20);
+  }
   ctx.beginPath();
-  points.forEach((point, index) => index ? ctx.lineTo(x(point), y(point.value)) : ctx.moveTo(x(point), y(point.value)));
-  ctx.strokeStyle = '#d7aff6';
+  points.forEach((point, index) => index ? ctx.lineTo(x(point.date), y(point.value)) : ctx.moveTo(x(point.date), y(point.value)));
+  ctx.strokeStyle = color;
   ctx.lineWidth = 2.5;
   ctx.lineJoin = 'round';
   ctx.stroke();
   for (const point of points) {
     ctx.beginPath();
-    ctx.arc(x(point), y(point.value), 4, 0, Math.PI * 2);
-    ctx.fillStyle = '#d7aff6';
+    ctx.arc(x(point.date), y(point.value), 4, 0, Math.PI * 2);
+    ctx.fillStyle = color;
     ctx.fill();
   }
 }

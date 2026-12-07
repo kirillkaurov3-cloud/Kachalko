@@ -1,536 +1,519 @@
-import {
-  addDays, clampDate, EMPTY_DAY, FIRST_DAY, FOOD, foodCounts, LAST_DAY,
-  localDate, monthStart, schedule, shiftMonth, SLEEP_GOAL, validDay, WEIGH_IN_DAY, weekStart,
-} from './calendar.js';
-import { drawWeight } from './chart.js';
-import { applyProduct, fillLift, foodFromForm, liftFromForm, nutritionPage, productCards, progressPage, refreshPortion } from './diary.js?v=20261207';
-import { icon } from './icons.js';
-import { statistics } from './statistics.js';
-import { lastLift, quickProducts } from './quick.js';
-import { exportDiary, importDiary, readDays, saveDay, STORAGE_KEY } from './storage.js?v=20261207';
+import {addDays, FOOD, isDate, localDate, shiftMonth} from './calendar.js?v=stage1';
+import {drawWeight} from './chart.js?v=stage1';
+import {calendarPage, daySessions, dayTraining, sleepPage, todayPage, weightPage} from './day-view.js';
+import {applyProduct, foodFromForm, nutritionPage, productCards, refreshPortion} from './diary.js?v=stage1';
+import {cleanFood, NUTRIENTS} from './logs.js?v=stage1';
+import {cleanName, cleanProgram, exportProgram, importProgram, plannedWorkout} from './program.js';
+import {foodKey, quickProducts} from './quick.js?v=stage1';
+import {progressPage} from './reports.js';
+import {exportDiary, importJournal, JOURNAL_KEY, migrateJournal, readJournal, replaceDay, STORAGE_KEY, writeJournal} from './storage.js?v=stage1';
+import {clockLabel, programPage, readProgramForm, workoutPage} from './training-view.js';
+import {decimal, decimalText, shortDate} from './view.js';
+import {comparableSets, completeSet, makeId, newExercise, newSet, remainingSeconds, startSession} from './workout.js';
 
-const app = document.querySelector('#app');
+const root = document.querySelector('#app');
 const notice = document.querySelector('#notice');
-const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-const today = localDate();
-const initialDate = clampDate(today);
-const sections = {
-  calendar: {label: 'Календарь', title: 'Календарь', description: 'Тренировки, питание, сон и вес', icon: 'calendar'},
-  nutrition: {label: 'Питание', title: 'Дневник питания', description: 'Взвесь порцию и запиши её в граммах', icon: 'food'},
-  progress: {label: 'Прогресс', title: 'Прогресс тренировок', description: 'Рабочие веса и повторения по упражнениям', icon: 'train'},
-  stats: {label: 'Статистика', title: 'Моя статистика', description: 'Вес, питание и сон по твоим отметкам', icon: 'chart'},
+const tabs = [
+  ['today', 'Сегодня', '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>'],
+  ['workout', 'Тренировка', '<path d="M3 10v4m3-7v10m12-10v10m3-7v4M6 12h12"/>'],
+  ['nutrition', 'Питание', '<path d="M5 3v6a3 3 0 0 0 6 0V3M8 3v18M17 3v8h3m0-8v18"/>'],
+  ['progress', 'Прогресс', '<path d="M4 20V4m0 16h16M8 15l4-4 3 2 5-6"/>'],
+];
+const labels = Object.fromEntries([...tabs.map(([key, label]) => [key, label]), ['calendar', 'Календарь'],
+  ['sleep', 'Сон'], ['weight', 'Вес тела'], ['program', 'Программа']]);
+const route = () => {
+  const page = location.hash.slice(1);
+  if (page === 'stats') return 'progress';
+  if (page === 'food') return 'nutrition';
+  return Object.hasOwn(labels, page) ? page : 'today';
 };
 const state = {
-  today, view: 'week', anchor: initialDate, selected: initialDate, days: initialDays(), mealsBefore: null, editing: null, liftPeriod: 'week', liftChoice: null,
+  page: route(), date: localDate(), calendar: 'week', period: 'week', exercise: '', session: null,
+  foodEdit: null, draftMeal: null, meal: 'breakfast', programDraft: null,
 };
-
-function initialDays() {
-  try { return readDays(localStorage); } catch { return {}; }
+let journal;
+let storageError = false;
+try {
+  journal = migrateJournal(localStorage);
+} catch {
+  storageError = true;
+  try { journal = readJournal(localStorage); }
+  catch { journal = readJournal({getItem: () => null}); }
 }
 
-const getDay = (date) => state.days[date] ?? EMPTY_DAY;
-const todayLabel = () => state.today < FIRST_DAY ? 'К началу' : state.today > LAST_DAY ? 'К концу' : 'Сегодня';
-
-const format = (date, options) => new Intl.DateTimeFormat('ru-RU', {timeZone: 'UTC', ...options})
-  .format(new Date(date + 'T12:00:00Z'));
-const longDate = (date) => format(date, {day: 'numeric', month: 'long'});
-const compactDate = (date) => format(date, {day: 'numeric', month: 'short'}).replace('.', '');
-const displayMonth = (date) => format(date, {month: 'long', year: 'numeric'}).replace(/ г\.$/, '');
-const capitalize = (value) => value[0].toLocaleUpperCase('ru') + value.slice(1);
-
-function headingForWeek(date) {
-  const end = addDays(date, 6);
-  if (date.slice(0, 7) === end.slice(0, 7)) return date.slice(8).replace(/^0/, '') + '–' + longDate(end);
-  return compactDate(date) + ' — ' + compactDate(end);
-}
-
-const legend = () => `<div class="legend" aria-label="Обозначения">
-  <span class="tone-train"><i></i>Тренировка</span>
-  <span class="tone-rest"><i></i>Отдых</span>
-  <span class="tone-weight"><i></i>Взвешивание</span>
-</div>`;
-
-function dayCell(date, week, activeMonth) {
-  const plan = schedule(date);
-  const number = Number(date.slice(-2));
-  if (!plan) return `<div class="day-cell unavailable"><span>${number}</span></div>`;
-  const selected = date === state.selected;
-  const isToday = date === state.today;
-  const isOutside = activeMonth && !date.startsWith(activeMonth);
-  const label = plan.training ? 'Тренировка' : 'Отдых';
-  return `<button class="day-cell ${selected ? 'selected' : ''} ${isToday ? 'today' : ''} ${isOutside ? 'other-month' : ''} ${plan.training ? 'training-cell' : ''}"
-      data-action="day" data-value="${date}" data-focus="day-${date}" aria-pressed="${selected}" ${isToday ? 'aria-current="date"' : ''}
-      aria-label="${longDate(date)}, ${label}${plan.weighIn ? ', взвешивание' : ''}">
-    <span class="day-number">${number}</span>
-    <span class="day-tags">
-      <span class="day-tag tone-${plan.training ? 'train' : 'rest'}">${icon(plan.training ? 'train' : 'rest')}${week ? `<span>${plan.training ? 'Зал' : 'Отдых'}</span>` : ''}</span>
-      ${plan.weighIn ? `<span class="day-tag tone-weight" title="Взвешивание">${icon('scale')}</span>` : ''}
-    </span>
-  </button>`;
-}
-
-function periodLimits() {
-  const normalize = state.view === 'week' ? weekStart : monthStart;
-  return {first: normalize(FIRST_DAY), last: normalize(LAST_DAY), current: normalize(state.anchor)};
-}
-
-function calendarGrid() {
-  const {first, last, current} = periodLimits();
-  const week = state.view === 'week';
-  const start = weekStart(current);
-  const size = week ? 7 : (Date.parse(weekStart(addDays(shiftMonth(current, 1), -1))) - Date.parse(start)) / 86_400_000 + 7;
-  const title = week ? headingForWeek(start) : capitalize(displayMonth(current));
-  return `<section class="panel calendar-panel" aria-label="Календарь">
-    <div class="calendar-toolbar">
-      <div class="segmented" aria-label="Вид календаря">
-        <button data-action="view" data-value="week" data-focus="view-week" aria-pressed="${week}">Неделя</button>
-        <button data-action="view" data-value="month" data-focus="view-month" aria-pressed="${!week}">Месяц</button>
-      </div>
-      <button class="soft-button" data-action="today" data-focus="today">${todayLabel()}</button>
-    </div>
-    <div class="period-toolbar">
-      <h2>${title}</h2>
-      <div class="step-controls">
-        <button class="icon-button" data-action="step" data-value="-1" data-focus="step-prev" aria-label="Предыдущий период" ${current <= first ? 'disabled' : ''}>${icon('prev')}</button>
-        <button class="icon-button" data-action="step" data-value="1" data-focus="step-next" aria-label="Следующий период" ${current >= last ? 'disabled' : ''}>${icon('next')}</button>
-      </div>
-    </div>
-    <div class="weekdays">${weekdays.map((day) => `<span>${day}</span>`).join('')}</div>
-    <div class="calendar-grid ${week ? 'week-grid' : 'month-grid'}">${Array.from({length: size}, (_, index) =>
-      dayCell(addDays(start, index), week, week ? null : current.slice(0, 7))).join('')}</div>
-    ${legend()}
-  </section>`;
-}
-
-function weekPlan() {
-  const start = weekStart(state.selected ?? state.anchor);
-  const items = Array.from({length: 7}, (_, index) => addDays(start, index)).filter(validDay);
-  if (!items.length) return '';
-  return `<section class="panel agenda-panel">
-    <div class="panel-title"><span class="section-icon tone-train">${icon('train')}</span><div><h2>План недели</h2><p>${headingForWeek(start)}</p></div></div>
-    <div class="agenda-list">${items.map((date) => {
-      const {training, weighIn} = schedule(date);
-      const isSelected = state.selected === date;
-      const title = training ? training.main : 'Отдых';
-      return `<button class="agenda-row ${isSelected ? 'active' : ''}" data-action="day" data-value="${date}" data-jump="true" data-focus="agenda-${date}" aria-pressed="${isSelected}">
-        <span class="agenda-date"><strong>${Number(date.slice(-2))}</strong><span>${weekdays[(Date.parse(date) - Date.parse(start)) / 86_400_000]}</span></span>
-        <span class="agenda-copy"><strong>${title}</strong>${training?.extra ? `<span>+ ${training.extra.toLocaleLowerCase('ru')}</span>` : ''}</span>
-        <span class="agenda-symbols">
-          ${weighIn ? `<span class="section-icon tone-weight" title="Взвешивание">${icon('scale')}</span>` : ''}
-          <span class="section-icon tone-${training ? 'train' : 'rest'}" title="${training ? 'Тренировка' : 'Отдых'}">${icon(training ? 'train' : 'rest')}</span>
-        </span>
-      </button>`;
-    }).join('')}</div>
-  </section>`;
-}
-
-function mealChecklist(day) {
-  const count = foodCounts(day);
-  return `<section class="day-section">
-    <div class="section-heading"><span class="section-icon tone-food">${icon('food')}</span><h3>Питание</h3><span class="pill" aria-label="Отмечено ${count.total} из 6">${count.total} / 6</span></div>
-    <div class="progress-track" aria-hidden="true"><div class="progress-fill progress-${count.total}"></div></div>
-    <div class="meal-grid">${FOOD.map(({key, name, optional}) => `<label class="inline-check ${day[key] ? 'is-checked' : ''}">
-      <input type="checkbox" data-field="${key}" data-focus="field-${key}" ${day[key] ? 'checked' : ''}>
-      <span>${name}${optional ? ' <small>необязательно</small>' : ''}</span>
-    </label>`).join('')}</div>
-    <a class="soft-button diary-shortcut" href="#nutrition">Посчитать КБЖУ</a>
-  </section>`;
-}
-
-function trainingDetails(plan) {
-  return `<section class="day-section">
-    <div class="section-heading"><span class="section-icon tone-${plan.training ? 'train' : 'rest'}">${icon(plan.training ? 'train' : 'rest')}</span><h3>${plan.training ? 'Тренировка' : 'День отдыха'}</h3></div>
-    ${plan.training ? `<div class="training-details"><strong>${plan.training.main}</strong>${plan.training.extra ? `<span>+ ${plan.training.extra.toLocaleLowerCase('ru')}</span>` : ''}</div>
-    <a class="soft-button diary-shortcut" href="#progress">Записать рабочий вес</a>` : ''}
-  </section>`;
-}
-
-function sleepDetails(day) {
-  const saved = Number.isInteger(day.sleep);
-  const reached = saved && day.sleep >= SLEEP_GOAL;
-  return `<section class="day-section">
-    <div class="section-heading"><span class="section-icon tone-rest">${icon('rest')}</span><h3>Сон</h3><span class="pill ${reached ? 'tone-train' : ''}">${reached ? 'Цель достигнута' : saved ? 'Меньше 8 ч' : 'Цель · 8 ч'}</span></div>
-    <div class="sleep-quick" aria-label="Быстрая запись сна">
-      ${[7, 8, 9].map((hours) => `<button type="button" class="soft-button" data-action="quick-sleep" data-value="${hours * 60}" data-focus="sleep-${hours}" aria-pressed="${day.sleep === hours * 60}">${hours} ч</button>`).join('')}
-    </div>
-    <form class="detail-form" data-form="sleep">
-      <label><span>Часы</span><input name="hours" data-focus="hours" type="number" inputmode="numeric" min="0" max="24" placeholder="—" value="${saved ? Math.floor(day.sleep / 60) : ''}"></label>
-      <label><span>Минуты</span><input name="minutes" data-focus="minutes" type="number" inputmode="numeric" min="0" max="59" placeholder="—" value="${saved ? day.sleep % 60 : ''}"></label>
-      <button class="soft-button" data-focus="sleep-save" type="submit">Сохранить</button>
-    </form>
-  </section>`;
-}
-
-function weightDetails(day) {
-  return `<section class="day-section">
-    <div class="section-heading"><span class="section-icon tone-weight">${icon('scale')}</span><h3>Взвешивание</h3></div>
-    <form class="detail-form" data-form="weight">
-      <label><span>Вес, кг</span><input name="weight" data-focus="weight" type="text" inputmode="decimal" maxlength="7" placeholder="—" value="${day.weight === undefined ? '' : String(day.weight).replace('.', ',')}"></label>
-      <button class="soft-button" data-focus="weight-save" type="submit">Сохранить</button>
-    </form>
-  </section>`;
-}
-
-function dayDetails() {
-  const date = state.selected;
-  const plan = schedule(date);
-  const day = getDay(date);
-  return `<section id="day-details" class="panel day-panel" aria-label="Подробности дня">
-    <div class="day-heading">
-      <p>${capitalize(format(date, {weekday: 'long'}))}${date === state.today ? ' · сегодня' : ''}</p>
-      <h2 tabindex="-1">${longDate(date)}</h2>
-      ${plan.weighIn ? `<span class="pill tone-weight">${icon('scale')} Контрольный замер</span>` : ''}
-    </div>
-    ${trainingDetails(plan)}
-    ${mealChecklist(day)}
-    ${sleepDetails(day)}
-    ${plan.weighIn ? weightDetails(day) : ''}
-  </section>`;
-}
-
-function calendarPage() {
-  return `<div class="dashboard"><div class="calendar-column">${calendarGrid()}${weekPlan()}</div>${dayDetails()}</div>`;
-}
-
-function metric(title, value, iconName, tone, note = '') {
-  return `<article class="panel metric"><span class="section-icon tone-${tone}">${icon(iconName)}</span>
-    <h2>${title}</h2><strong>${value}</strong>${note ? `<p>${note}</p>` : ''}</article>`;
-}
-
-function weightChart(weights) {
-  const last = weights.at(-1);
-  return `<section class="panel stats-panel">
-    <div class="panel-title"><span class="section-icon tone-weight">${icon('scale')}</span><div><h2>Вес</h2><p>Контрольный замер ${WEIGH_IN_DAY}-го числа каждого месяца</p></div></div>
-    ${last ? `<div class="weight-summary"><strong>${last.value.toLocaleString('ru-RU')} <small>кг</small></strong><span>${longDate(last.date)} · последний замер</span></div>
-      <canvas id="weight-chart" aria-hidden="true"></canvas>
-      <ul class="weight-values" aria-label="Контрольные замеры">${weights.map(({date, value}) =>
-        `<li><span>${compactDate(date)}</span><strong>${value.toLocaleString('ru-RU')} кг</strong></li>`).join('')}</ul>`
-      : '<p class="empty-note">График появится после первого замера.</p>'}
-  </section>`;
-}
-
-function foodChart(result) {
-  const {meals, fullMeals} = result;
-  const end = state.mealsBefore === null ? meals.length : Math.min(state.mealsBefore, meals.length);
-  const start = Math.max(0, end - 7);
-  const rows = meals.slice(start, end);
-  const percent = meals.length ? Math.round(fullMeals / meals.length * 100) : null;
-  return `<section class="panel stats-panel">
-    <div class="panel-title"><span class="section-icon tone-food">${icon('food')}</span><div><h2>Питание</h2><p>Основные приёмы и перекусы по дням</p></div></div>
-    ${percent === null ? '' : `<div class="weight-summary"><strong>${percent}%</strong><span>${fullMeals} из ${meals.length} дней с четырьмя основными приёмами</span></div>`}
-    ${rows.length ? `<div class="meals-chart-toolbar"><strong>${compactDate(rows[0].date)} — ${compactDate(rows.at(-1).date)}</strong>
-      <div class="step-controls"><button class="icon-button" data-action="meal-step" data-value="${start}" data-focus="meals-prev" aria-label="Более ранние дни" ${!start ? 'disabled' : ''}>${icon('prev')}</button>
-        <button class="icon-button" data-action="meal-step" data-value="${end + 7}" data-focus="meals-next" aria-label="Более поздние дни" ${end === meals.length ? 'disabled' : ''}>${icon('next')}</button></div></div>
-      <div class="legend"><span class="tone-train"><i></i>Основные</span><span class="tone-weight"><i></i>Перекусы</span></div>
-      <div class="meal-bars">${rows.map(({date, main, snacks}) => `<div class="meal-bar-row">
-        <span>${compactDate(date)}</span><div class="meal-bar" aria-hidden="true"><i class="main-bar points-${main}"></i><i class="snack-bar points-${snacks}"></i></div>
-        <span aria-label="Основных ${main}, перекусов ${snacks}">${main} + ${snacks}</span>
-      </div>`).join('')}</div>` : '<p class="empty-note">Здесь появятся отметки о питании по дням.</p>'}
-  </section>`;
-}
-
-function statsPage(result) {
-  const sleep = result.averageSleep === null ? '—' : Math.floor(result.averageSleep / 60) + ' ч ' + result.averageSleep % 60 + ' мин';
-  return `<div class="metrics">
-    ${metric('Сон в среднем', sleep, 'rest', 'rest', 'По сохранённым записям')}
-    ${metric('Дней со сном от 8 ч', result.enoughSleep, 'rest', 'train', 'Дней с указанным сном — ' + result.sleepCount)}
-  </div><div class="stats-grid">${weightChart(result.weights)}${foodChart(result)}</div>`;
-}
-
-let chartObserver;
-function render() {
-  chartObserver?.disconnect();
-  const requested = location.hash.slice(1);
-  const page = Object.hasOwn(sections, requested) ? requested : 'calendar';
-  const section = sections[page];
-  const result = page === 'stats' ? statistics(state.days, localDate()) : null;
-  let content;
-  switch (page) {
-    case 'nutrition':
-      content = nutritionPage(state.days, state.selected, state.editing?.id);
-      break;
-    case 'progress':
-      content = progressPage(state.days, state.selected, state.editing?.id, state.liftPeriod, compactDate,
-        state.liftChoice?.date === state.selected ? state.liftChoice.name : null);
-      break;
-    case 'stats':
-      content = statsPage(result);
-      break;
-    default:
-      content = calendarPage();
-  }
-  const focused = document.activeElement?.dataset.focus;
-  app.innerHTML = `<header class="topbar"><div class="shell topbar-inner">
-    <div class="brand"><span class="brand-mark">${icon('calendar')}</span><span>Режим <strong>до ОГЭ</strong></span></div>
-    <a class="soft-button widget-link" href="./widget/">Виджет iPhone</a>
-  </div></header>
-  <main class="shell main-shell">
-    <section class="page-heading">
-      <div>
-        <h1>${section.title}</h1>
-        <p>${section.description}</p>
-      </div>
-      <div class="period">${icon('calendar')}<span>${compactDate(FIRST_DAY)} ${FIRST_DAY.slice(0, 4)} — ${compactDate(LAST_DAY)} ${LAST_DAY.slice(0, 4)}</span></div>
-    </section>
-    <nav class="section-tabs" aria-label="Разделы календаря">
-      ${Object.entries(sections).map(([id, {label, icon: symbol}]) =>
-        `<a href="#${id}" data-focus="${id}-tab" ${page === id ? 'aria-current="page"' : ''}>${icon(symbol)} ${label}</a>`).join('')}
-    </nav>
-    ${content}
-    <details class="backup-tools">
-      <summary>Резервная копия</summary>
-      <p class="diary-note">Скачай записи для переноса. При импорте файл дополняет записи в этом браузере.</p>
-      <div class="entry-actions">
-        <button type="button" class="soft-button" data-action="export-diary">Скачать записи</button>
-        <label class="soft-button import-button">Импортировать файл<input type="file" data-import-diary accept=".json,application/json"></label>
-      </div>
-    </details>
-  </main>`;
-  if (focused) app.querySelector('[data-focus="' + CSS.escape(focused) + '"]')?.focus({preventScroll: true});
-
-  const foodForm = app.querySelector('form[data-form="food"]');
-  if (foodForm) refreshPortion(foodForm);
-
-  const canvas = app.querySelector('#weight-chart');
-  if (canvas) {
-    const draw = () => drawWeight(canvas, result.weights, compactDate);
-    chartObserver = new ResizeObserver(draw);
-    chartObserver.observe(canvas);
-    draw();
-  }
-}
-
-let noticeTimeout;
-function notify(message, error = false) {
-  clearTimeout(noticeTimeout);
+let notification;
+function tell(message, error = false) {
+  clearTimeout(notification);
   notice.textContent = message;
-  notice.classList.toggle('error', error);
-  notice.classList.add('visible');
-  noticeTimeout = setTimeout(() => notice.classList.remove('visible'), error ? 6500 : 2400);
+  notice.dataset.error = String(error);
+  if (!error) notification = setTimeout(() => { notice.textContent = ''; }, 2500);
 }
 
-function shiftPeriod(offset) {
-  const {first, last, current} = periodLimits();
-  const next = state.view === 'week' ? addDays(current, offset * 7) : shiftMonth(current, offset);
-  state.anchor = next < first ? first : next > last ? last : next;
-  state.selected = clampDate(state.anchor);
-}
-
-function selectDate(date, jump) {
-  state.selected = date;
-  state.anchor = date;
-  render();
-  if (jump || matchMedia('(max-width: 860px)').matches) {
-    document.querySelector('#day-details h2')?.focus({preventScroll: true});
-    document.querySelector('#day-details')?.scrollIntoView({block: 'start'});
+function showSaveState() {
+  const badge = document.querySelector('#draft-status');
+  if (badge) {
+    badge.textContent = storageError ? 'Последнее изменение не сохранено' : 'Черновик сохранён на устройстве';
+    badge.classList.toggle('save-error', storageError);
   }
+  const alert = document.querySelector('#storage-alert');
+  if (alert) alert.hidden = !storageError;
 }
 
-function updateDay(patch, message) {
+function saved() {
+  storageError = false;
+  if (notice.dataset.error === 'true') notice.textContent = '';
+  showSaveState();
+}
+
+function failed() {
+  storageError = true;
+  showSaveState();
+  tell('Не удалось сохранить данные на устройстве. Проверь доступное место и повтори ввод.', true);
+}
+
+function commit(update) {
   try {
-    state.days = saveDay(localStorage, state.selected, patch);
-  } catch {
-    notify('Не удалось сохранить запись. Проверь настройки хранилища браузера.', true);
+    const next = readJournal(localStorage);
+    update(next);
+    journal = writeJournal(localStorage, next);
+  } catch (error) {
+    if (error instanceof RangeError) tell(error.message, true);
+    else failed();
     return false;
   }
-  render();
-  if (message) notify(message);
+  saved();
   return true;
 }
 
-function recordEntry(field, entry, editing = null) {
-  state.editing = null;
-  if (field === 'lifts') state.liftChoice = {date: state.selected, name: entry.name};
-  const saved = updateDay((day) => {
-    const entries = day[field] ?? [];
-    return {[field]: editing ? entries.map((item) => item.id === entry.id ? entry : item) : [...entries, entry]};
-  }, field === 'foods' ? 'Порция записана.' : 'Подход записан.');
-  if (!saved) state.editing = editing;
+function activeSession(value = journal) {
+  return Object.values(value.sessions).filter(({finishedAt}) => finishedAt === null)
+    .sort((a, b) => b.startedAt - a.startedAt)[0];
 }
 
-function downloadDiary() {
-  try {
-    const url = URL.createObjectURL(new Blob([exportDiary(localStorage)], {type: 'application/json'}));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'kachalko-' + localDate() + '.json';
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  } catch {
-    notify('Не удалось скачать записи.', true);
-  }
+function visibleSession() {
+  return (state.session && journal.sessions[state.session]) || activeSession() || daySessions(journal, state.date)[0];
 }
 
-async function restoreDiary(file) {
-  if (!file) return;
-  if (file.size > 4_000_000) {
-    notify('Файл резервной копии слишком большой.', true);
-    return;
-  }
-  try {
-    state.days = importDiary(localStorage, await file.text());
-    render();
-    notify('Записи из файла добавлены.');
-  } catch {
-    notify('Не удалось импортировать файл. Выбери резервную копию календаря.', true);
-  }
+function updateTimer() {
+  const el = document.querySelector('#rest-clock');
+  if (!el) return;
+  const until = visibleSession()?.restUntil ?? null;
+  const remaining = remainingSeconds(until);
+  el.textContent = until === null ? '—' : remaining ? clockLabel(remaining) : 'Готово';
 }
 
-app.addEventListener('click', (event) => {
-  const button = event.target.closest('button[data-action]');
-  if (!button) return;
-  const {action, value, jump} = button.dataset;
-  if (action === 'export-diary') return downloadDiary();
-  if (action === 'quick-sleep') return updateDay({sleep: Number(value)}, 'Сон записан.');
-  if (action === 'pick-food' || action === 'repeat-food') {
-    const form = button.form;
-    const product = quickProducts(state.days, form.querySelector('[data-food-query]').value)[Number(value)];
-    if (!product) return;
-    if (action === 'repeat-food' && product.grams) {
-      return recordEntry('foods', {...product, id: crypto.randomUUID()});
-    }
-    applyProduct(form, product);
-    refreshPortion(form);
-    form.elements.grams.focus();
-    form.elements.grams.select();
-    return;
+let observer;
+function render(focus = null) {
+  observer?.disconnect();
+  let charts;
+  let dates;
+  let html;
+  const {page, date} = state;
+  if (page === 'today') html = todayPage(journal, localDate());
+  if (page === 'calendar') html = calendarPage(journal, date, state.calendar);
+  if (page === 'workout') {
+    const session = visibleSession();
+    html = session ? workoutPage(journal, session) :
+      `<section class="panel stage-panel">${dayTraining(journal, date)}</section>`;
+    html += '<div class="page-utilities"><a class="quiet-link" href="#program">Настроить программу</a><a class="quiet-link" href="#calendar">Открыть календарь</a></div>';
   }
-  if (action === 'pick-lift') {
-    state.liftChoice = {date: state.selected, name: value};
-    fillLift(button.form, value, lastLift(state.days, state.selected, value), compactDate);
-    button.form.elements.kg.focus();
-    button.form.elements.kg.select();
-    return;
-  }
-  if (action === 'repeat-lift') {
-    const entry = getDay(state.selected).lifts?.find(({id}) => id === value);
-    if (entry) recordEntry('lifts', {...entry, id: crypto.randomUUID()});
-    return;
-  }
-  if (action === 'day' && validDay(value)) {
-    selectDate(value, jump === 'true');
-    return;
-  }
-  if (action === 'today') {
-    state.today = localDate();
-    state.anchor = clampDate(state.today);
-    state.selected = state.anchor;
-  }
-  if (action === 'view' && value !== state.view) {
-    state.anchor = state.selected;
-    state.view = value;
-  }
-  if (action === 'step') shiftPeriod(Number(value));
-  if (action === 'meal-step') state.mealsBefore = Number(value);
-  if (action === 'lift-period') state.liftPeriod = value;
-  if (action === 'cancel-log') state.editing = null;
-  if (action === 'edit-log') {
-    state.editing = {field: button.dataset.log, id: value};
-    render();
-    app.querySelector('[data-focus="' + (state.editing.field === 'foods' ? 'food-grams' : 'lift-kg') + '"]')?.focus();
-    return;
-  }
-  if (action === 'delete-log') {
-    const field = button.dataset.log;
-    const editing = state.editing;
-    if (editing?.id === value) state.editing = null;
-    if (!updateDay((day) => ({[field]: day[field]?.filter(({id}) => id !== value)}), 'Запись удалена.')) {
-      state.editing = editing;
-    }
-    return;
-  }
-  render();
-});
-
-app.addEventListener('input', ({target}) => {
-  if (target.hasAttribute('data-food-query')) {
-    target.form.querySelector('[data-product-results]').innerHTML = productCards(state.days, target.value);
-  } else if (target.form?.dataset.form === 'food') refreshPortion(target.form);
-});
-
-app.addEventListener('change', ({target}) => {
-  if (target.hasAttribute('data-import-diary')) {
-    void restoreDiary(target.files?.[0]);
-    target.value = '';
-    return;
-  }
-  if (target.hasAttribute('data-diary-date')) {
-    if (validDay(target.value)) {
-      state.editing = null;
-      state.selected = target.value;
-      state.anchor = target.value;
-    }
-    render();
-    return;
-  }
-  if (target.name === 'name' && target.form?.dataset.form === 'lift' && !state.editing) {
-    const previous = lastLift(state.days, state.selected, target.value);
-    if (previous && !target.form.elements.kg.value) fillLift(target.form, target.value, previous, compactDate);
-    return;
-  }
-  const field = target.dataset.field;
-  if (!field) return;
-  if (!updateDay({[field]: target.checked})) target.checked = getDay(state.selected)[field] === true;
-});
-
-app.addEventListener('submit', (event) => {
-  const form = event.target;
-  const type = form.dataset.form;
-  if (!type) return;
-  event.preventDefault();
-  const values = new FormData(form);
-  if (type === 'food' || type === 'lift') {
-    const food = type === 'food';
-    const field = food ? 'foods' : 'lifts';
-    const editing = state.editing?.field === field ? state.editing : null;
-    const id = editing?.id ?? crypto.randomUUID();
-    const entry = food ? foodFromForm(values, id) : liftFromForm(values, id);
-    if (!entry) {
-      if (food && values.get('name')?.trim() && !values.get('grams')?.trim()) {
-        notify('Укажи вес порции в граммах.', true);
-        form.elements.grams.focus();
-        return;
+  if (page === 'nutrition') html = nutritionPage(journal.days, date, state.foodEdit, {...journal, draftMeal: state.draftMeal, defaultMeal: state.meal});
+  if (page === 'sleep') html = sleepPage(journal, date);
+  if (page === 'weight') html = weightPage(journal, date);
+  if (page === 'program') html = programPage(state.programDraft ?? journal.program);
+  if (page === 'progress') ({html, charts, dates} = progressPage(journal, date, state.period, state.exercise, localDate()));
+  root.innerHTML = `<div class="shell stage-shell">
+    <header class="stage-header">
+      <a class="brand-link" href="#today" aria-label="Kachalko, Сегодня"><span class="brand-symbol">K</span><strong>Kachalko</strong></a>
+      <a class="header-calendar" href="#calendar"${page === 'calendar' ? ' aria-current="page"' : ''}>Календарь</a>
+    </header>
+    <nav class="stage-nav" aria-label="Основное меню">${tabs.map(([id, label, icon]) =>
+      `<a href="#${id}"${page === id ? ' aria-current="page"' : ''}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icon}</svg><span>${label}</span></a>`).join('')}</nav>
+    <main class="stage-main" id="main">
+      <h1 class="page-title">${labels[page]}</h1>
+      <p class="storage-alert" id="storage-alert" role="alert" hidden>Есть несохранённое изменение. Проверь доступ к хранилищу браузера.</p>
+      ${html}
+    </main>
+    <footer class="stage-footer">
+      <a class="quiet-link" href="./widget/">Виджет iPhone</a>
+      <a class="quiet-link" href="#program">Программа</a>
+      <details class="entry-details"><summary>Резервная копия дневника</summary>
+        <div class="entry-actions"><button class="soft-button" type="button" data-action="export-diary">Скачать дневник</button>
+        <label class="soft-button import-button">Импортировать дневник<input type="file" data-import="diary" accept=".json,application/json"></label></div>
+        <p>Журнал хранится в этом браузере. В копию входят личные записи.</p>
+      </details>
+    </footer>
+  </div>`;
+  if (charts) {
+    observer = new ResizeObserver((entries) => {
+      for (const {target} of entries) {
+        const name = target.dataset.chart;
+        drawWeight(target, charts[name], shortDate, {dates, color: name === 'trend' ? '#a9bfdf' : undefined});
       }
-      if (food) form.querySelector('[data-food-label]').open = true;
-      notify(food ? 'Выбери продукт или укажи КБЖУ с этикетки и вес порции.' : 'Проверь упражнение, вес и повторения.', true);
-      return;
-    }
-    recordEntry(field, entry, editing);
-    return;
+    });
+    root.querySelectorAll('[data-chart]').forEach((canvas) => observer.observe(canvas));
   }
-  if (type === 'sleep') {
-    const hours = values.get('hours');
-    const minutes = values.get('minutes');
-    const total = hours === '' && minutes === '' ? null : Number(hours) * 60 + Number(minutes);
-    if (total > 1440) return notify('Продолжительность сна не может быть больше 24 часов.', true);
-    updateDay({sleep: total}, total === null ? 'Запись о сне удалена.' : 'Сон сохранён.');
+  const food = root.querySelector('[data-form="food"]');
+  if (food) refreshPortion(food);
+  if (focus) root.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({preventScroll: true});
+  showSaveState();
+  updateTimer();
+}
+
+function resetFood() {
+  state.foodEdit = null;
+  state.draftMeal = null;
+}
+
+function selectDate(date) {
+  if (!isDate(date)) return;
+  state.date = date;
+  if (state.page === 'workout') state.session = null;
+  resetFood();
+  render('diary-date');
+}
+
+let routedHash;
+function navigate(page, date = localDate(), session = null) {
+  state.page = page;
+  state.date = date;
+  state.session = session;
+  state.programDraft = null;
+  resetFood();
+  const hash = '#' + page;
+  if (location.hash !== hash) {
+    routedHash = hash;
+    location.hash = hash;
   }
-  if (type === 'weight') {
-    const weight = values.get('weight').trim();
-    if (weight && !/^\d{1,4}([.,]\d{1,2})?$/.test(weight)) return notify('Укажи вес в килограммах.', true);
-    const value = weight === '' ? null : Number(weight.replace(',', '.'));
-    if (value !== null && (value <= 0 || value > 1000)) return notify('Укажи вес больше 0 и не более 1000 кг.', true);
-    updateDay({weight: value}, value === null ? 'Запись о весе удалена.' : 'Вес сохранён.');
-  }
-});
+  window.scrollTo(0, 0);
+  render();
+}
 
 window.addEventListener('hashchange', () => {
-  state.editing = null;
-  render();
+  if (routedHash === location.hash) {
+    routedHash = undefined;
+    return;
+  }
+  routedHash = undefined;
+  const page = route();
+  state.page = page;
+  state.date = localDate();
+  state.session = null;
+  state.programDraft = null;
+  resetFood();
   window.scrollTo(0, 0);
+  render();
 });
 
-window.addEventListener('storage', (event) => {
-  if (event.key === STORAGE_KEY || event.key === null) {
-    state.days = initialDays();
-    if (state.editing) {
-      const {field, id} = state.editing;
-      if (!getDay(state.selected)[field]?.some((entry) => entry.id === id)) state.editing = null;
+function changeSession(id, edit) {
+  return commit((next) => {
+    const session = next.sessions[id];
+    if (!session || session.finishedAt !== null) throw new RangeError('Тренировка уже завершена. Открой её итог.');
+    edit(session);
+  });
+}
+
+function updateWorkout(action, control) {
+  const session = visibleSession();
+  if (!session || session.finishedAt !== null) return;
+  const exerciseId = control.closest('[data-exercise]')?.dataset.exercise;
+  const setId = control.closest('[data-set]')?.dataset.set;
+  const success = changeSession(session.id, (current) => {
+    const exercise = current.exercises.find(({id}) => id === exerciseId);
+    const set = exercise?.sets.find(({id}) => id === setId);
+    if (action === 'start-rest') current.restUntil = Date.now() + current.restSeconds * 1000;
+    if (action === 'stop-rest') current.restUntil = null;
+    if (action === 'add-set' && exercise) exercise.sets.push(newSet());
+    if (action === 'copy-set' && set) {
+      const prior = comparableSets(journal, current, exercise.name);
+      const comparable = prior[exercise.sets.indexOf(set)] ?? prior.at(-1);
+      if (comparable) Object.assign(set, {kg: comparable.kg, reps: comparable.reps, done: false});
     }
-    render();
+    if (action === 'toggle-set' && set) {
+      if (!set.done && !completeSet(set)) throw new RangeError('Укажи рабочий вес и число повторов. Для упражнения с собственным весом введи 0 кг.');
+      set.done = !set.done;
+      if (set.done) current.restUntil = Date.now() + current.restSeconds * 1000;
+    }
+    if (action === 'finish-session') {
+      if (!current.exercises.some(({sets}) => sets.some(({done}) => done))) throw new RangeError('Отметь хотя бы один выполненный подход.');
+      current.finishedAt = Date.now();
+      current.restUntil = null;
+    }
+  });
+  if (success) {
+    if (action === 'finish-session') {
+      state.session = session.id;
+      window.scrollTo(0, 0);
+    }
+    render(control.dataset.focus);
+    if (action === 'finish-session') tell('Тренировка сохранена');
+  }
+}
+
+function download(source, filename) {
+  const url = URL.createObjectURL(new Blob([source], {type: 'application/json'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+function addFood(foods, editId = null) {
+  return commit((next) => replaceDay(next, state.date, (day) => ({
+    foods: [...(day.foods ?? []).filter(({id}) => id !== editId), ...foods],
+  })));
+}
+
+function updateProgramDraft(action, control) {
+  const form = root.querySelector('[data-form="program"]');
+  const program = readProgramForm(form, state.programDraft ?? journal.program);
+  const index = Number(control.dataset.value);
+  const template = () => ({name: 'Новая тренировка', exercises: [{name: 'Новое упражнение', sets: 2}]});
+  if (action === 'add-opening') program.opening = template();
+  if (action === 'remove-opening') program.opening = null;
+  if (action === 'add-template' && program.workouts.length < 14) program.workouts.push(template());
+  if (action === 'remove-template' && program.workouts.length > 1) program.workouts.splice(index, 1);
+  if (action === 'move-template') {
+    const next = index + Number(control.dataset.direction);
+    if (next >= 0 && next < program.workouts.length) [program.workouts[index], program.workouts[next]] = [program.workouts[next], program.workouts[index]];
+  }
+  state.programDraft = program;
+  render();
+}
+
+root.addEventListener('click', (event) => {
+  const control = event.target.closest('[data-action]');
+  if (!control) {
+    const link = event.target.closest('a[href="#workout"]');
+    if (link && (state.page === 'calendar' || state.page === 'today') && link.classList.contains('primary-action')) {
+      event.preventDefault();
+      const session = state.page === 'calendar' ? daySessions(journal, state.date).find(({finishedAt}) => finishedAt === null) : activeSession();
+      if (session) navigate('workout', session.date, session.id);
+    }
+    return;
+  }
+  const {action, value, page} = control.dataset;
+  if (action === 'open-day-page') navigate(page, value);
+  if (action === 'choose-date') selectDate(value);
+  if (action === 'date-relative') selectDate(addDays(localDate(), Number(value)));
+  if (action === 'calendar-view') { state.calendar = value; render(); }
+  if (action === 'calendar-step') selectDate(state.calendar === 'week' ? addDays(state.date, Number(value) * 7) : shiftMonth(state.date, Number(value)));
+  if (action === 'progress-period') { state.period = value; render(); }
+  if (action === 'show-session') {
+    const session = journal.sessions[value];
+    if (session) navigate('workout', session.date, session.id);
+  }
+  if (action === 'start-session') {
+    let id;
+    if (commit((next) => {
+      const draft = activeSession(next);
+      if (draft) { id = draft.id; return; }
+      const template = plannedWorkout(value, next.program);
+      if (!template) throw new RangeError('На этот день нет запланированной тренировки.');
+      const session = startSession(value, template, next.program.restSeconds);
+      id = session.id;
+      next.sessions[id] = session;
+    })) navigate('workout', journal.sessions[id].date, id);
+  }
+  if (['start-rest', 'stop-rest', 'add-set', 'copy-set', 'toggle-set', 'finish-session'].includes(action)) updateWorkout(action, control);
+  if (['add-opening', 'remove-opening', 'add-template', 'remove-template', 'move-template'].includes(action)) updateProgramDraft(action, control);
+  if (action === 'quick-sleep' && commit((next) => replaceDay(next, state.date, {sleep: Number(value)}))) {
+    render(); tell('Сон сохранён');
+  }
+  if (action === 'clear-sleep' && commit((next) => replaceDay(next, state.date, {sleep: undefined, sleepInfo: undefined}))) render();
+  if (action === 'clear-weight' && commit((next) => replaceDay(next, state.date, {weight: undefined}))) render();
+  if (action === 'choose-meal' || action === 'cancel-meal') {
+    state.draftMeal = action === 'choose-meal' ? value : null;
+    render(action === 'choose-meal' ? 'portion-0' : null);
+  }
+  if (action === 'edit-log' || action === 'cancel-log') {
+    state.foodEdit = action === 'edit-log' ? value : null;
+    render(state.foodEdit ? 'food-grams' : 'food-query');
+    if (state.foodEdit) root.querySelector('[data-form="food"]').scrollIntoView({block: 'center'});
+  }
+  if (action === 'delete-log') {
+    if (commit((next) => replaceDay(next, state.date, (day) => ({foods: (day.foods ?? []).filter(({id}) => id !== value)})))) {
+      if (state.foodEdit === value) state.foodEdit = null;
+      render();
+    }
+  }
+  if (action === 'favorite-food' && commit((next) => {
+    const food = next.days[state.date]?.foods?.find(({id}) => id === value);
+    if (!food) return;
+    const key = foodKey(food);
+    next.favorites = next.favorites.some((item) => foodKey(item) === key)
+      ? next.favorites.filter((item) => foodKey(item) !== key)
+      : [...next.favorites, {...food, id: makeId()}];
+  })) render();
+  if (action === 'pick-food' || action === 'repeat-food') {
+    const form = control.closest('form');
+    const query = form.querySelector('[data-food-query]').value;
+    const selected = quickProducts(journal.days, query, journal.favorites)[Number(value)];
+    if (!selected) return;
+    state.meal = form.elements.meal.value;
+    if (action === 'repeat-food') {
+      const entry = cleanFood({...selected, id: makeId(), meal: state.meal});
+      if (entry && addFood([entry])) { render('food-query'); tell('Порция записана'); }
+    } else {
+      applyProduct(form, selected);
+      refreshPortion(form);
+      form.elements.grams.focus();
+      form.elements.grams.select();
+    }
+  }
+  if (action === 'export-diary') {
+    try { download(exportDiary(localStorage), 'kachalko-diary.json'); }
+    catch { tell('Не удалось прочитать дневник для экспорта.', true); }
+  }
+  if (action === 'export-program') download(exportProgram(journal.program), 'kachalko-program.json');
+});
+
+root.addEventListener('input', ({target}) => {
+  if (target.matches('[data-food-query]')) {
+    target.form.querySelector('[data-product-results]').innerHTML = productCards(journal.days, target.value, journal.favorites);
+  }
+  if (target.form?.dataset.form === 'food') refreshPortion(target.form);
+  if (!target.matches('[data-field-set]')) return;
+  const session = visibleSession();
+  if (!session) return;
+  const {fieldSet: field} = target.dataset;
+  const exerciseId = target.closest('[data-exercise]').dataset.exercise;
+  const row = target.closest('[data-set]');
+  const numeric = decimal(target.value);
+  const valid = field === 'kg' ? numeric >= 0 && numeric <= 1000 : Number.isInteger(numeric) && numeric >= 1 && numeric <= 1000;
+  target.setAttribute('aria-invalid', String(Boolean(target.value.trim()) && !valid));
+  if (changeSession(session.id, (current) => {
+    const set = current.exercises.find(({id}) => id === exerciseId)?.sets.find(({id}) => id === row.dataset.set);
+    if (!set) throw new RangeError('Открой тренировку заново, чтобы увидеть актуальные подходы.');
+    set[field] = valid ? numeric : null;
+    if (!completeSet(set)) set.done = false;
+  })) {
+    const set = journal.sessions[session.id].exercises.find(({id}) => id === exerciseId).sets.find(({id}) => id === row.dataset.set);
+    const button = row.querySelector('[data-action="toggle-set"]');
+    row.classList.toggle('set-done', set.done);
+    button.setAttribute('aria-pressed', String(set.done));
+    button.textContent = set.done ? 'Готово ✓' : 'Выполнить';
+  } else {
+    const set = session.exercises.find(({id}) => id === exerciseId)?.sets.find(({id}) => id === row.dataset.set);
+    target.value = decimalText(set?.[field]);
   }
 });
 
+root.addEventListener('change', async ({target}) => {
+  if (target.matches('[data-diary-date]')) selectDate(target.value);
+  if (target.matches('[data-exercise-choice]')) { state.exercise = target.value; render(); }
+  if (target.matches('[data-form="food"] [name="meal"]')) state.meal = target.value;
+  if (!target.dataset.import || !target.files[0]) return;
+  try {
+    const source = await target.files[0].text();
+    if (target.dataset.import === 'diary') {
+      journal = importJournal(localStorage, source);
+      saved();
+      render();
+      tell('Дневник импортирован');
+    } else {
+      const program = importProgram(source);
+      if (commit((next) => { next.program = program; })) {
+        state.programDraft = null;
+        render();
+        tell('Шаблон программы импортирован');
+      }
+    }
+  } catch (error) {
+    if (error instanceof SyntaxError || error instanceof TypeError) tell('Проверь формат выбранного файла.', true);
+    else failed();
+  } finally { target.value = ''; }
+});
+
+function saveSleep(data) {
+  const {hours, minutes, bed, wake, feeling} = Object.fromEntries(data);
+  const toMinutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+  const automatic = !hours && !minutes && bed && wake;
+  const sleep = automatic ? (toMinutes(wake) - toMinutes(bed) + 1440) % 1440 : Number(hours) * 60 + Number(minutes);
+  if (!automatic && !hours && !minutes || !Number.isInteger(sleep) || sleep < 0 || sleep > 1440) {
+    tell('Укажи длительность сна или время отбоя и подъёма.', true);
+    return false;
+  }
+  return commit((next) => replaceDay(next, state.date, {sleep, sleepInfo: {bed, wake, feeling}}));
+}
+
+root.addEventListener('submit', (event) => {
+  const form = event.target;
+  const mode = form.dataset.form;
+  if (!mode) return;
+  event.preventDefault();
+  const data = new FormData(form);
+  if (mode === 'sleep' && saveSleep(data)) { render(); tell('Сон сохранён'); }
+  if (mode === 'weight') {
+    const weight = decimal(data.get('weight'));
+    if (!(weight > 0 && weight <= 1000)) { tell('Введи вес тела в килограммах.', true); return; }
+    if (commit((next) => replaceDay(next, state.date, {weight}))) { render(); tell('Вес тела сохранён'); }
+  }
+  if (mode === 'program') {
+    const program = cleanProgram(readProgramForm(form, state.programDraft ?? journal.program));
+    if (!program) { tell('Проверь названия и число подходов. Для каждого упражнения допустимо от 1 до 15 подходов.', true); return; }
+    if (commit((next) => { next.program = program; })) {
+      state.programDraft = null; render(); tell('Программа сохранена');
+    }
+  }
+  if (mode === 'replace-exercise') {
+    const name = cleanName(data.get('name'));
+    const session = visibleSession();
+    const id = form.closest('[data-exercise]').dataset.exercise;
+    if (!name || !session) return;
+    if (changeSession(session.id, (current) => {
+      const index = current.exercises.findIndex((item) => item.id === id);
+      if (index < 0) return;
+      const exercise = current.exercises[index];
+      const done = exercise.sets.filter((set) => set.done);
+      const replacement = newExercise({name, sets: Math.max(1, exercise.sets.length - done.length)});
+      if (done.length) {
+        exercise.sets = done;
+        current.exercises.splice(index + 1, 0, replacement);
+      } else current.exercises[index] = replacement;
+    })) render();
+  }
+  if (mode === 'food') {
+    const item = foodFromForm(data, state.foodEdit ?? makeId());
+    if (!item) { tell('Выбери продукт, укажи граммовку и проверь КБЖУ на 100 г.', true); return; }
+    if (addFood([item], state.foodEdit)) {
+      state.meal = item.meal ?? state.meal; state.foodEdit = null; render('food-query'); tell('Порция записана');
+    }
+  }
+  if (mode === 'repeat-meal') {
+    const template = journal.meals.find(({id}) => id === form.dataset.value);
+    if (!template) return;
+    const meal = data.get('meal');
+    const foods = template.foods.map((food, index) => cleanFood({...food, id: makeId(), grams: decimal(data.get('portion-' + index)), meal}));
+    if (!foods.every(Boolean)) { tell('Проверь граммовку каждой порции.', true); return; }
+    if (addFood(foods)) { state.draftMeal = null; state.meal = meal; render(); tell('Приём пищи записан'); }
+  }
+  if (mode === 'save-meal') {
+    const name = cleanName(data.get('name'));
+    const meal = form.dataset.value;
+    if (!name || !FOOD.some(({key}) => key === meal)) return;
+    if (commit((next) => {
+      const foods = (next.days[state.date]?.foods ?? []).filter((item) => item.meal === meal);
+      if (!foods.length) throw new RangeError('Добавь продукт в этот приём пищи.');
+      const existing = next.meals.find((item) => item.meal === meal && item.name === name);
+      next.meals = [...next.meals.filter((item) => item !== existing), {id: existing?.id ?? makeId(), name, meal, foods}];
+    })) { render(); tell('Шаблон приёма пищи сохранён'); }
+  }
+  if (mode === 'goals') {
+    const entries = NUTRIENTS.filter(({key}) => data.get(key).trim()).map(({key}) => [key, decimal(data.get(key))]);
+    if (entries.some(([, value]) => !(value > 0 && value <= 50000))) { tell('Введи положительные значения для целей.', true); return; }
+    if (commit((next) => { next.goals = Object.fromEntries(entries); })) { render(); tell('Цели сохранены'); }
+  }
+});
+
+window.addEventListener('storage', ({key}) => {
+  if (key !== JOURNAL_KEY && key !== STORAGE_KEY && key !== null) return;
+  try { journal = readJournal(localStorage); render(); }
+  catch { failed(); }
+});
+document.addEventListener('visibilitychange', updateTimer);
+window.addEventListener('pageshow', updateTimer);
+setInterval(updateTimer, 500);
 render();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});

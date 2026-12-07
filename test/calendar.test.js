@@ -8,11 +8,11 @@ test('calendar covers the agreed dates and alternates without resets', () => {
   assert.equal(new Date(FIRST_DAY).getUTCDay(), 5);
   assert.deepEqual([4, 6, 8, 10, 12, 14].map((day) => schedule('2026-12-' + String(day).padStart(2, '0')).training), [
     {main: 'Ноги', extra: ''},
-    {main: 'Трицепс и спина', extra: 'Пресс'},
-    {main: 'Грудь и бицепс', extra: 'Плечи'},
-    {main: 'Ноги', extra: 'Трапеция'},
+    {main: 'Трицепс и спина', extra: ''},
+    {main: 'Грудь и бицепс', extra: ''},
+    {main: 'Ноги', extra: ''},
     {main: 'Пресс, плечи и трапеция', extra: ''},
-    {main: 'Трицепс и спина', extra: 'Пресс'},
+    {main: 'Трицепс и спина', extra: ''},
   ]);
   let dayCount = 0;
   let trainingCount = 0;

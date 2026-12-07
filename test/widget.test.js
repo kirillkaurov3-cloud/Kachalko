@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
+import {DEFAULT_PROGRAM, plannedWorkout} from '../src/program.js';
 import {addDays, FIRST_DAY, LAST_DAY, schedule, TRAININGS, WEIGH_IN_DAY} from '../src/calendar.js';
 
 const site = 'https://calendar.test/Kachalko/';
@@ -10,7 +11,7 @@ const source = template.replace('/* calendar data */ null', JSON.stringify({
   site, firstDay: FIRST_DAY, lastDay: LAST_DAY, openingTraining: schedule(FIRST_DAY).training, trainings: TRAININGS, weighInDay: WEIGH_IN_DAY,
 }));
 
-async function preview(date, widgetFamily) {
+async function preview(date, widgetFamily, script = source) {
   const values = [];
   let widget;
   class Stack {
@@ -28,7 +29,7 @@ async function preview(date, widgetFamily) {
   }
   const Style = class {};
   const font = () => ({});
-  await runInNewContext('(async () => { ' + source + '\n})()', {
+  await runInNewContext('(async () => { ' + script + '\n})()', {
     Date: LocalDate,
     ListWidget: Stack,
     LinearGradient: Style,
@@ -62,4 +63,19 @@ test('small and medium widgets use the same workout and weighing dates as the ca
   }
   assert.equal((await preview(addDays(FIRST_DAY, -1), 'small')).includes('Скоро старт'), true);
   assert.equal((await preview(addDays(LAST_DAY, 1), 'small')).includes('Финиш'), true);
+});
+
+test('updated widgets follow the editable continuing plan after June 2027', async () => {
+  const program = {...DEFAULT_PROGRAM, interval: 3, opening: null};
+  const script = template.replace('/* calendar data */ null', JSON.stringify({
+    site, firstDay: program.startDate, ongoing: true, interval: program.interval,
+    trainings: program.workouts.map(({name}) => ({main: name, extra: ''})), weighInDay: WEIGH_IN_DAY,
+  }));
+  for (const date of ['2026-12-04', '2027-07-04', '2027-07-05', '2027-07-06']) {
+    const view = await preview(date, 'medium', script);
+    const plan = plannedWorkout(date, program);
+    assert.ok(view.includes(plan?.name ?? 'Отдых'));
+    assert.ok(view.some((line) => line.startsWith('Следующая · ')));
+    assert.equal(view.includes('Контроль веса'), date.endsWith('-04'));
+  }
 });

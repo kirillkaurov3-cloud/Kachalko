@@ -1,20 +1,11 @@
-import {FIRST_DAY, LAST_DAY} from './calendar.js';
-import {cleanFood, cleanLift, liftProgress, NUTRIENTS, sumNutrition} from './logs.js';
-import {exerciseChoices, lastLift, quickProducts} from './quick.js';
-
-const numberFormat = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2});
-const number = (value) => numberFormat.format(value);
-const characters = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
-const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => characters[char]);
-
-function decimal(value) {
-  const cleaned = value?.trim() ?? '';
-  return /^\d+(?:[.,]\d+)?$/.test(cleaned) ? Number(cleaned.replace(',', '.')) : NaN;
-}
+import {FOOD} from './calendar.js?v=stage1';
+import {cleanFood, cleanLift, NUTRIENTS, sumNutrition} from './logs.js?v=stage1';
+import {foodKey, quickProducts} from './quick.js?v=stage1';
+import {dateActions, decimal, escape, number} from './view.js';
 
 export function foodFromForm(values, id) {
   return cleanFood({
-    id, name: values.get('name'), grams: decimal(values.get('grams')),
+    id, name: values.get('name'), grams: decimal(values.get('grams')), meal: values.get('meal'),
     ...Object.fromEntries(NUTRIENTS.map(({key}) => [key, decimal(values.get(key))])),
   });
 }
@@ -26,19 +17,13 @@ export function liftFromForm(values, id) {
   });
 }
 
-function dateControl(date) {
-  return `<label class="diary-date"><span>Дата записи</span>
-    <input type="date" data-diary-date data-focus="diary-date" min="${FIRST_DAY}" max="${LAST_DAY}" value="${date}">
-  </label>`;
-}
-
-function fuelValues(values) {
+export function fuelValues(values, goals = {}) {
   return `<dl class="fuel-grid">${NUTRIENTS.map(({key,label,unit}) =>
-    `<div class="fuel-${key}"><dt>${label}</dt><dd>${number(values[key])} <small>${unit}</small></dd></div>`).join('')}</dl>`;
+    `<div class="fuel-${key}"><dt>${label}</dt><dd>${number(values[key])} <small>${unit}</small></dd>${goals[key] ? `<small class="goal-value">Цель · ${number(goals[key])} ${unit}</small>` : ''}</div>`).join('')}</dl>`;
 }
 
-export function productCards(days, query = '') {
-  const choices = quickProducts(days, query);
+export function productCards(days, query = '', favorites = []) {
+  const choices = quickProducts(days, query, favorites);
   return choices.length ? choices.map((item, index) => `<div class="product-choice">
     <button class="pick-product" type="button" data-action="pick-food" data-value="${index}">
       <strong>${escape(item.name)}</strong><small>${number(item.kcal)} ккал / 100 г</small>
@@ -60,18 +45,6 @@ export function applyProduct(form, product) {
   form.querySelector('[data-food-label]').open = false;
 }
 
-export function fillLift(form, name, previous, dateLabel) {
-  form.elements.name.value = name;
-  form.elements.kg.value = String(previous?.kg ?? '').replace('.', ',');
-  form.elements.reps.value = previous?.reps ?? '';
-  form.querySelector('[data-lift-last]').textContent = previous
-    ? `Последний подход · ${dateLabel(previous.date)} · ${number(previous.kg)} кг${previous.reps === null ? '' : ` × ${previous.reps}`}`
-    : '';
-  for (const button of form.querySelectorAll('[data-action="pick-lift"]')) {
-    button.setAttribute('aria-pressed', String(button.dataset.value === name));
-  }
-}
-
 export function refreshPortion(form) {
   const values = new FormData(form);
   const name = values.get('name')?.trim();
@@ -88,30 +61,80 @@ export function refreshPortion(form) {
 }
 
 const decimalInput = (name, value, label, focus) =>
-  `<label><span>${label}</span><input name="${name}" data-focus="${focus}" type="text" inputmode="decimal"
+  `<label><span>${escape(label)}</span><input name="${name}" data-focus="${focus}" type="text" inputmode="decimal"
     required maxlength="12" value="${escape(String(value ?? '').replace('.', ','))}"></label>`;
 
-function entryActions(field, id) {
+function entryActions(field, id, favorite) {
   return `<div class="entry-actions">
+    <button class="soft-button" type="button" data-action="favorite-food" data-value="${id}" aria-pressed="${favorite}">${favorite ? '★ В избранном' : '☆ В избранное'}</button>
     <button class="soft-button" type="button" data-action="edit-log" data-log="${field}" data-value="${id}" data-focus="edit-${id}">Изменить</button>
     <button class="soft-button remove-entry" type="button" data-action="delete-log" data-log="${field}" data-value="${id}">Удалить</button>
   </div>`;
 }
 
-export function nutritionPage(days, date, editing) {
-  const foods = days[date]?.foods ?? [];
+const meals = new Map(FOOD.map(({key,name}) => [key,name]));
+const mealChoices = (active) => FOOD.map(({key, name}) => `<option value="${key}" ${key === active ? 'selected' : ''}>${name}</option>`).join('');
+
+function savedMeals(templates, selected) {
+  const template = templates.find(({id}) => id === selected);
+  return `<section class="panel stage-panel saved-meals">
+    <h2>Сохранённые приёмы пищи</h2>
+    ${templates.length ? `<div class="entry-actions">
+      ${templates.map((item) => `<button class="soft-button" type="button" data-action="choose-meal" data-value="${item.id}" aria-pressed="${item.id === selected}">${escape(item.name)}</button>`).join('')}
+    </div>` : '<p class="muted">Сохрани приём пищи из дневника, чтобы повторять его.</p>'}
+    ${template ? `<form class="diary-form" data-form="repeat-meal" data-value="${template.id}">
+      <label>Приём пищи<select name="meal">${mealChoices(template.meal)}</select></label>
+      <div class="meal-portions">${template.foods.map(({name, grams}, index) =>
+        decimalInput('portion-' + index, grams, name + ', г', 'portion-' + index)).join('')}</div>
+      <div class="entry-actions"><button class="soft-button diary-submit" type="submit">Записать этот приём</button>
+        <button class="soft-button" type="button" data-action="cancel-meal">Отмена</button></div>
+    </form>` : ''}
+  </section>`;
+}
+
+function foodGroups(day, favorites) {
+  const foods = day.foods ?? [];
+  const favoriteKeys = new Set(favorites.map(foodKey));
+  const groups = [...meals, ['', 'Без категории']];
+  return groups.map(([key, name]) => {
+    const rows = foods.filter((food) => (food.meal ?? '') === key);
+    const legacy = key && day[key] === true;
+    if (!rows.length && !legacy) return '';
+    return `<section class="meal-group">
+      <h3>${name}</h3>
+      ${legacy ? '<p class="muted">Старая отметка · КБЖУ неизвестны</p>' : ''}
+      ${rows.length ? `<ul class="entry-list" aria-label="${name}">${rows.map((entry) => `<li>
+        <div><strong>${escape(entry.name)}</strong><small>${number(entry.grams)} г · ${number(sumNutrition([entry]).kcal)} ккал</small></div>
+        ${entryActions('foods', entry.id, favoriteKeys.has(foodKey(entry)))}
+      </li>`).join('')}</ul>` : ''}
+      ${rows.length && key ? `<details class="entry-details"><summary>Сохранить ${name.toLowerCase()}</summary>
+        <form class="inline-editor" data-form="save-meal" data-value="${key}">
+          <label>Название шаблона<input name="name" value="${name}" required maxlength="80"></label>
+          <button type="submit" class="soft-button">Сохранить приём</button>
+        </form></details>` : ''}
+    </section>`;
+  }).join('') || '<p class="empty-note">Пока нет записей</p>';
+}
+
+export function nutritionPage(days, date, editing, options = {}) {
+  const {favorites = [], meals: templates = [], goals = {}, draftMeal = null, defaultMeal = 'breakfast'} = options;
+  const day = days[date] ?? {};
+  const foods = day.foods ?? [];
+  const legacy = FOOD.some(({key}) => day[key]);
   const item = foods.find(({id}) => id === editing) ?? {};
   return `<section class="panel nutrition-overview">
-    <div><h2>КБЖУ за день</h2>${dateControl(date)}</div>
-    ${fuelValues(sumNutrition(foods))}
+    <div><h2>КБЖУ за день</h2>${dateActions(date)}</div>
+    ${foods.length ? fuelValues(sumNutrition(foods), goals) : `<p class="empty-note">${legacy ? 'Есть старые отметки без КБЖУ' : 'Пока нет записей'}</p>`}
   </section>
+  ${templates.length ? savedMeals(templates, draftMeal) : ''}
   <div class="diary-grid fast-diary">
     <section class="panel diary-panel">
       <h2>${item.id ? 'Изменить порцию' : 'Записать продукт'}</h2>
       <form class="diary-form" data-form="food" novalidate>
         ${item.id ? '' : `<label class="food-search"><span>Найти продукт</span>
           <input type="search" data-food-query data-focus="food-query" placeholder="Например, рис или йогурт" autocomplete="off"></label>
-          <div class="quick-products" data-product-results>${productCards(days)}</div>`}
+          <div class="quick-products" data-product-results>${productCards(days, '', favorites)}</div>`}
+        <label><span>Приём пищи</span><select name="meal" data-focus="food-meal">${item.id && !item.meal ? '<option value="" selected>Без категории</option>' : ''}${mealChoices(item.id ? item.meal : defaultMeal)}</select></label>
         <details class="entry-details" data-food-label>
           <summary>${item.id ? 'Название и КБЖУ на 100 г' : 'Свой продукт по этикетке'}</summary>
           <label><span>Название продукта</span><input name="name" data-focus="food-name" maxlength="80"
@@ -134,68 +157,15 @@ export function nutritionPage(days, date, editing) {
     </section>
     <section class="panel diary-panel">
       <h2>Порции за день</h2>
-      ${foods.length ? `<ul class="entry-list" aria-label="Порции за день">${foods.map((entry) => `<li>
-        <div><strong>${escape(entry.name)}</strong><small>${number(entry.grams)} г · ${number(sumNutrition([entry]).kcal)} ккал</small></div>
-        ${entryActions('foods', entry.id)}
-      </li>`).join('')}</ul>` : '<p class="empty-note">Добавь первую порцию, чтобы посчитать КБЖУ за день.</p>'}
+      ${foodGroups(days[date] ?? {}, favorites)}
     </section>
-  </div>`;
-}
-
-export function progressPage(days, date, editing, period, dateLabel, selectedExercise) {
-  const lifts = days[date]?.lifts ?? [];
-  const item = lifts.find(({id}) => id === editing) ?? {};
-  const history = liftProgress(days, date, period);
-  const choices = exerciseChoices(days, date);
-  const active = item.name ?? selectedExercise ?? choices[0];
-  const previous = lastLift(days, date, active);
-  const values = item.id ? item : previous ?? {};
-  return `<div class="diary-toolbar">${dateControl(date)}</div>
-  <div class="diary-grid">
-    <section class="panel diary-panel">
-      <h2>${item.id ? 'Изменить подход' : 'Рабочие веса'}</h2>
-      <form class="diary-form" data-form="lift">
-        ${item.id ? '' : `<div class="exercise-choices" aria-label="Упражнения">
-          ${choices.map((name) => `<button class="soft-button" type="button" data-action="pick-lift" data-value="${escape(name)}" aria-pressed="${name === active}">${escape(name)}</button>`).join('')}
-        </div>`}
-        <div class="result-entry">
-          <label><span>Упражнение</span><input name="name" data-focus="lift-name" required maxlength="80"
-            placeholder="Название упражнения" value="${escape(active)}"></label>
-          <p class="last-lift" data-lift-last>${previous ? `Последний подход · ${dateLabel(previous.date)} · ${number(previous.kg)} кг${previous.reps === null ? '' : ` × ${previous.reps}`}` : ''}</p>
-          <div class="nutrient-inputs lift-inputs">
-            ${decimalInput('kg', values.kg, 'Рабочий вес, кг', 'lift-kg')}
-            <label><span>Повторения</span><input name="reps" data-focus="lift-reps" type="number" inputmode="numeric"
-              min="1" max="1000" placeholder="По желанию" value="${escape(values.reps)}"></label>
-          </div>
-        </div>
-        <div class="entry-actions">
-          <button class="soft-button diary-submit" type="submit">${item.id ? 'Сохранить подход' : 'Записать подход'}</button>
-          ${item.id ? '<button class="soft-button" type="button" data-action="cancel-log">Отмена</button>' : ''}
-        </div>
-      </form>
-      ${lifts.length ? `<ul class="entry-list" aria-label="Подходы за день">${lifts.map((entry) => `<li>
-        <div><strong>${escape(entry.name)}</strong><small>${number(entry.kg)} кг${entry.reps === null ? '' : ` × ${entry.reps}`}</small></div>
-        <div class="entry-actions">
-          <button class="soft-button" type="button" data-action="repeat-lift" data-value="${entry.id}">Повторить</button>
-          ${entryActions('lifts', entry.id)}
-        </div>
-      </li>`).join('')}</ul>` : ''}
-    </section>
-    <section class="panel diary-panel">
-      <div class="progress-toolbar"><h2>Динамика</h2>
-        <div class="segmented" aria-label="Период прогресса">
-          <button type="button" data-action="lift-period" data-value="week" data-focus="lift-week" aria-pressed="${period === 'week'}">Неделя</button>
-          <button type="button" data-action="lift-period" data-value="month" data-focus="lift-month" aria-pressed="${period === 'month'}">Месяц</button>
-        </div>
-      </div>
-      <p class="diary-note">${dateLabel(history.start)} — ${dateLabel(history.end)}</p>
-      ${history.exercises.length ? `<div class="lift-history">${history.exercises.map(({name, best, change, history}) => `<details class="lift-result">
-        <summary><span>${escape(name)}<small>Лучший вес · ${number(best)} кг</small></span>
-          ${change === null ? '' : `<span class="lift-change">${change > 0 ? '+' : ''}${number(change)} кг</span>`}</summary>
-        <ul>${history.map((entry) => `<li>${dateLabel(entry.date)} · ${number(entry.kg)} кг${entry.reps === null ? '' : ` × ${entry.reps}`}</li>`).join('')}</ul>
-      </details>`).join('')}</div>
-      <p class="diary-note">Разница показана относительно лучшего веса за предыдущий такой же период.</p>`
-      : '<p class="empty-note">За этот период подходов пока нет.</p>'}
-    </section>
-  </div>`;
+  </div>
+  <details class="panel stage-panel entry-details nutrition-goals"><summary>Дневные цели КБЖУ</summary>
+    <form class="diary-form" data-form="goals">
+      <div class="nutrient-inputs">${NUTRIENTS.map(({key,label,unit}) =>
+        `<label><span>${label}, ${unit}</span><input name="${key}" inputmode="decimal" value="${escape(goals[key])}"></label>`).join('')}</div>
+      <p class="muted">Заполняй только те цели, которые хочешь отслеживать.</p>
+      <button class="soft-button" type="submit">Сохранить цели</button>
+    </form>
+  </details>`;
 }
