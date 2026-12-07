@@ -95,7 +95,7 @@ function exerciseReport(journal, dates, earlier, selection, filters, options) {
     <div class="stage-section-head"><label class="exercise-picker">Упражнение<select data-exercise-choice>
       ${[...options].map(([key, {label}]) => `<option value="${escape(key)}" ${key === id ? 'selected' : ''}>${escape(label)}</option>`).join('')}</select></label>
       <button class="soft-button" type="button" data-action="pin-exercise" data-value="${escape(id)}" aria-pressed="${pin}">${pin ? 'Открепить' : 'Закрепить'}</button></div>
-    <form class="inline-editor" data-form="exercise-filters">
+    <form class="inline-editor exercise-controls" data-form="exercise-filters">
       <label>Повторов для рекорда<input type="number" name="reps" min="1" max="1000" inputmode="numeric" value="${reps}" required></label>
       <label>Вес для графика, кг<input name="kg" inputmode="decimal" value="${decimalText(kg)}" required></label>
       <button class="soft-button" type="submit">Применить</button>

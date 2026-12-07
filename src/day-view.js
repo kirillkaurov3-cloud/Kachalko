@@ -4,7 +4,7 @@ import {appointmentFor, eventTime, nextPlanned, sessionsOnPlan} from './appointm
 import {appointmentPanel} from './plan-view.js?v=release3';
 import {todayInsight} from './review-view.js?v=release3';
 import {startCard} from './training-view.js?v=release3';
-import {dateActions, dayLabel, decimalText, duration, escape, longDate, monthLabel, number, setLabel, shortDate} from './view.js?v=release3';
+import {dateActions, dayLabel, decimalText, duration, escape, longDate, monthLabel, number, portionsLabel, setLabel, shortDate} from './view.js?v=release3';
 
 export function daySessions(journal, date) {
   return Object.values(journal.sessions).filter((session) => session.date === date)
@@ -26,7 +26,7 @@ export function dayTraining(journal, date, carryDraft = false, options = null) {
     return `<div class="day-plan-slot">${session ? renderSession(session) :
       startCard({date: slot.source, planned: slot.template, meeting: options ? null : slot.meeting})}
       ${options ? appointmentPanel(slot, options, Boolean(session)) :
-        `<button class="soft-button" type="button" data-action="plan-day" data-value="${date}">Открыть план занятия</button>`}</div>`;
+        `<button class="quiet-link text-button" type="button" data-action="plan-day" data-value="${date}">Открыть план занятия</button>`}</div>`;
   });
   if (overallDraft && overallDraft.date !== date) planned.unshift(renderSession(overallDraft));
   const content = [...planned, ...detached.map(renderSession)];
@@ -43,7 +43,7 @@ function shortcuts(journal, date) {
   const foods = day.foods ?? [];
   const legacy = FOOD.filter(({key}) => day[key]).length;
   return `<div class="day-shortcuts" aria-label="Быстрые записи">
-    ${shortcut('nutrition', 'Добавить еду', foods.length ? number(sumNutrition(foods).kcal) + ' ккал · ' + foods.length + ' порций' : legacy ? legacy + ' старых отметок · КБЖУ неизвестны' : 'Пока нет записей', date)}
+    ${shortcut('nutrition', 'Добавить еду', foods.length ? number(sumNutrition(foods).kcal) + ' ккал · ' + portionsLabel(foods.length) : legacy ? legacy + ' старых отметок · КБЖУ неизвестны' : 'Пока нет записей', date)}
     ${shortcut('sleep', 'Записать сон', day.sleep == null ? 'Пока нет записей' : duration(day.sleep) + (journal.personalGoals?.sleep && day.sleep >= journal.personalGoals.sleep ? ' · цель выполнена' : ''), date)}
     ${shortcut('weight', 'Записать вес тела', day.weight == null ? 'Пока нет замера' : number(day.weight) + ' кг', date)}
   </div>`;
@@ -60,7 +60,7 @@ function dailyEntries(journal, date) {
   const totals = sumNutrition(foods);
   return `<section class="panel stage-panel today-entries">
     <h2>Записи дня</h2>
-    <div class="today-row"><div><strong>Питание</strong><small>${foods.length ? number(totals.kcal) + ' ккал · ' + foods.length + ' порций' : 'Пока нет порций'}</small></div>
+    <div class="today-row"><div><strong>Питание</strong><small>${foods.length ? number(totals.kcal) + ' ккал · ' + portionsLabel(foods.length) : 'Пока нет порций'}</small></div>
       <button class="soft-button" type="button" data-action="open-day-page" data-page="nutrition" data-value="${date}">Дневник</button></div>
     <details class="today-quick"><summary><span><strong>Прошлая ночь</strong><small>${sleep == null ? 'Пока нет записи' : duration(sleep)}
       ${sleepInfo?.bed && sleepInfo?.wake ? ' · ' + sleepInfo.bed + '–' + sleepInfo.wake : ''}</small></span><span>${sleep == null ? 'Записать' : 'Изменить'}</span></summary>
@@ -84,9 +84,9 @@ function dailyEntries(journal, date) {
 
 export function todayPage(journal, date) {
   const next = nextMeeting(journal);
-  return `<section class="panel stage-panel today-training"><p class="eyebrow">${dayLabel(date)}</p>
+  return `<div class="today-spread"><section class="panel stage-panel today-training" aria-label="Тренировка дня">
     ${dayTraining(journal, date, true)}</section>
-    ${dailyEntries(journal, date)}
+    ${dailyEntries(journal, date)}</div>
     ${next ? `<section class="today-insight"><div><small>Следующая встреча</small><p>${escape(next.template.name)} ·
       ${longDate(next.date)} в ${escape(next.meeting.time)}${next.meeting.place ? ' · ' + escape(next.meeting.place) : ''}</p></div>
       <button class="soft-button" type="button" data-action="plan-day" data-value="${next.date}">План</button></section>` : ''}

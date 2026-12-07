@@ -16,7 +16,7 @@ export function startCard({date, draft, finished, planned, next, meeting}) {
   return `<div class="training-callout rest-callout"><h2>День отдыха</h2>
     ${next ? `<p>Ближайшая · ${longDate(next.date)}${next.meeting ? ' в ' + escape(next.meeting.time) : ''}</p>
       <strong>${escape(next.template.name)}</strong>
-      <button class="soft-button" type="button" data-action="plan-day" data-value="${next.date}">Открыть план занятия</button>` : ''}</div>`;
+      <button class="quiet-link text-button" type="button" data-action="plan-day" data-value="${next.date}">Открыть план занятия</button>` : ''}</div>`;
 }
 
 function setRow(set, ordinal, former, isNext) {
@@ -35,17 +35,17 @@ function setRow(set, ordinal, former, isNext) {
   </div>`;
 }
 
-function progressionPanel(rule, exercise, prior) {
+function progressionPanel(rule, exercise, prior, controls = false) {
   const advice = progressionAdvice(rule, prior);
   const target = advice && (new Set(advice.targets).size === 1 ? number(advice.targets[0]) : advice.targets.map(number).join(' / '));
-  return `${advice ? `<div class="progression-hint">
+  if (!controls) return advice ? `<div class="progression-hint">
     <strong>${advice.increase ? 'Попробовать ' + target + ' кг' : 'Оставить ' + target + ' кг'}</strong>
     <p>${advice.increase
       ? 'Каждый запланированный рабочий подход достиг ' + rule.max + ' повторений. Следующий шаг · +' + number(rule.step) + ' кг.'
       : 'Прошлые повторы · ' + advice.reps.join(' / ') + '. Прибавка после ' + rule.max + ' повторений в каждом запланированном подходе.'}</p>
     ${advice.increase && exercise.sets.some((set) => !set.done && !set.warmup)
-      ? '<button class="soft-button" type="button" data-action="apply-progression">Подставить ' + target + ' кг</button>' : ''}</div>` : ''}
-    <details class="entry-details"><summary>Подсказка прогрессии${rule ? ' · ' + rule.min + '–' + rule.max : ''}</summary>
+      ? '<button class="soft-button" type="button" data-action="apply-progression">Подставить ' + target + ' кг</button>' : ''}</div>` : '';
+  return `<details class="entry-details"><summary>Подсказка прогрессии${rule ? ' · ' + rule.min + '–' + rule.max : ''}</summary>
       <form class="inline-editor" data-form="progression">
         <label>От повторов<input name="min" type="number" inputmode="numeric" min="1" max="1000" required value="${rule?.min ?? ''}"></label>
         <label>До повторов<input name="max" type="number" inputmode="numeric" min="1" max="1000" required value="${rule?.max ?? ''}"></label>
@@ -104,17 +104,18 @@ export function workoutPage(journal, session, {editingSet, sharingSet} = {}) {
         ${prior ? `<ul aria-label="Прошлые рабочие подходы">${prior.sets.map((set) => `<li>${setLabel(set)}</li>`).join('')}</ul>` :
           '<p class="muted">Пока нет записей</p>'}
         ${prior?.exercise?.note ? `<p class="muted">Прошлая заметка · ${escape(prior.exercise.note)}</p>` : ''}</div>
+      ${progressionPanel(rule, exercise, prior)}
+      ${exercise.sets.map((set) => setRow(set, set.warmup ? ++warmupIndex : ++workIndex,
+        comparableSet(prior?.sets ?? [], exercise, set), set.id === next?.id)).join('')}
+      <div class="entry-actions"><button class="soft-button" type="button" data-action="add-set" data-focus="add-${exercise.id}">Добавить подход</button>
+        <button class="soft-button" type="button" data-action="add-warmup" data-focus="warmup-${exercise.id}">Добавить разминку</button></div>
       <label class="workout-note">Заметка<input type="text" data-workout-note maxlength="180" placeholder="Например, скамья на 30°" value="${escape(exercise.note)}"></label>
       <details class="entry-details" ${exercise.variant ? 'open' : ''}><summary>Вариант упражнения${exercise.variant ? ' · ' + escape(exercise.variant) : ''}</summary>
         <form class="inline-editor" data-form="exercise-variant">
           <label>Вариант<input name="variant" maxlength="80" placeholder="Например, наклонная скамья" value="${escape(exercise.variant)}"></label>
           <button type="submit" class="soft-button">Сохранить вариант</button>
         </form></details>
-      ${progressionPanel(rule, exercise, prior)}
-      ${exercise.sets.map((set) => setRow(set, set.warmup ? ++warmupIndex : ++workIndex,
-        comparableSet(prior?.sets ?? [], exercise, set), set.id === next?.id)).join('')}
-      <div class="entry-actions"><button class="soft-button" type="button" data-action="add-set" data-focus="add-${exercise.id}">Добавить подход</button>
-        <button class="soft-button" type="button" data-action="add-warmup" data-focus="warmup-${exercise.id}">Добавить разминку</button></div>
+      ${progressionPanel(rule, exercise, prior, true)}
       <details class="entry-details"><summary>Заменить упражнение</summary>
         <form class="inline-editor" data-form="replace-exercise"><label>Новое упражнение<input name="name" required maxlength="80"></label>
           <button type="submit" class="soft-button">Заменить</button></form>

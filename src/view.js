@@ -4,6 +4,8 @@ const characters = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": 
 export const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => characters[char]);
 const fmt = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2});
 export const number = (value) => fmt.format(value);
+const plurals = new Intl.PluralRules('ru');
+export const portionsLabel = (count) => count + ' ' + ({one: 'порция', few: 'порции'}[plurals.select(count)] ?? 'порций');
 export const decimalText = (value) => value == null ? '' : String(value).replace('.', ',');
 export const decimal = (value) => {
   const cleaned = String(value ?? '').trim();

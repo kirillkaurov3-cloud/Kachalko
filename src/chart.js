@@ -1,4 +1,4 @@
-export function drawWeight(canvas, points, dateLabel, {dates = points.map(({date}) => date), color = '#e2986e', trend = [], connected = true} = {}) {
+export function drawWeight(canvas, points, dateLabel, {dates = points.map(({date}) => date), color = '#e2986e', trend = [], connected = true, whole = false} = {}) {
   const box = canvas.getBoundingClientRect();
   const width = Math.floor(box.width);
   const height = Math.floor(box.height);
@@ -22,11 +22,13 @@ export function drawWeight(canvas, points, dateLabel, {dates = points.map(({date
   const x = (date) => first === last ? (left + right) / 2 :
     left + (Date.parse(date) - first) / (last - first) * (right - left);
   const y = (value) => bottom - (value - low) / (high - low) * (bottom - top);
-  ctx.font = '12px system-ui, sans-serif';
+  ctx.font = '12px Golos Text, system-ui, sans-serif';
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
+  const step = whole ? Math.max(1, Math.ceil((high - low) / 4)) : (high - low) / 4;
   for (let tick = 0; tick <= 4; tick++) {
-    const value = low + (high - low) * tick / 4;
+    const value = low + step * tick;
+    if (value > high) break;
     const line = y(value);
     ctx.strokeStyle = '#3e3936';
     ctx.beginPath();

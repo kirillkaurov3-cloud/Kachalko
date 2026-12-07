@@ -8,8 +8,9 @@ const modules = [
 ];
 const assets = [
   './', './manifest.webmanifest', './public/icon-192.png', './public/app-icon-192.png', './public/app-icon-512.png',
+  './public/fonts/golos-cyrillic.woff2', './public/fonts/golos-latin.woff2',
   './public/styles.css?v=' + version, ...modules.map((file) => './src/' + file + '?v=' + version),
-  './widget/', './widget/setup.js?v=' + version, './widget/style.css', './widget/scriptable.txt',
+  './widget/', './widget/setup.js?v=' + version, './widget/style.css?v=' + version, './widget/scriptable.txt',
 ].map((path) => new URL(path, base).href);
 const assetPaths = new Set(assets.map((url) => new URL(url).pathname));
 

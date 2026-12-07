@@ -13,7 +13,7 @@ import {progressPage} from './reports.js?v=release3';
 import {sleepMinutes} from './sleep.js?v=release3';
 import {exportDiary, importJournal, JOURNAL_KEY, migrateJournal, readJournal, replaceDay, STORAGE_KEY, writeJournal} from './storage.js?v=release3';
 import {clockLabel, programPage, readProgramForm, recordText, workoutPage} from './training-view.js?v=release3';
-import {decimal, decimalText, shortDate} from './view.js?v=release3';
+import {dayLabel, decimal, decimalText, shortDate} from './view.js?v=release3';
 import {
   cleanNote, cleanProgression, comparableSet, completeSet, exerciseKey, makeId, newExercise,
   newSet, previousExercise, progressionAdvice, remainingSeconds, sessionSummary, startSession, undoCompletion, validId,
@@ -134,6 +134,7 @@ root.addEventListener('focusin', ({target}) => {
   if (!target.matches(workoutField)) return;
   clearTimeout(typingTimeout);
   showWorkoutTyping(true);
+  requestAnimationFrame(keepFocusedSetInSight);
 });
 root.addEventListener('focusout', ({target}) => {
   if (!target.matches(workoutField)) return;
@@ -175,7 +176,8 @@ function render(focus = null) {
     <nav class="stage-nav" aria-label="Основное меню">${tabs.map(([id, label, icon]) =>
       `<a href="#${id}"${page === id ? ' aria-current="page"' : ''}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icon}</svg><span>${label}</span></a>`).join('')}</nav>
     <main class="stage-main" id="main">
-      <h1 class="page-title">${labels[page]}</h1>
+      <div class="page-heading-line"><h1 class="page-title">${labels[page]}</h1>
+        ${page === 'today' ? `<p class="page-date">${dayLabel(renderedDay)}</p>` : ''}</div>
       <p class="storage-alert" id="storage-alert" role="alert" hidden>Есть несохранённое изменение. Проверь доступ к хранилищу браузера.</p>
       ${html}
     </main>
@@ -197,7 +199,7 @@ function render(focus = null) {
     observer = new ResizeObserver((entries) => {
       for (const {target} of entries) {
         const name = target.dataset.chart;
-        const positions = drawWeight(target, charts[name], shortDate, {dates, trend: name === 'weight' ? trend : [], connected: name === 'exercise'});
+        const positions = drawWeight(target, charts[name], shortDate, {dates, trend: name === 'weight' ? trend : [], connected: name === 'exercise', whole: name === 'exercise' || name === 'nutrition'});
         if (name === 'exercise' && positions) {
           target.parentElement.querySelectorAll('[data-chart-point]').forEach((point, index) => {
             const [x, y] = positions[index];
@@ -922,13 +924,17 @@ window.addEventListener('storage', ({key}) => {
   try { journal = readJournal(localStorage); render(); }
   catch { failed(); }
 });
-window.visualViewport?.addEventListener('resize', () => {
+function keepFocusedSetInSight() {
   const field = document.activeElement;
-  if (!field?.matches('[data-field-set]')) return;
-  const {offsetTop, height} = window.visualViewport;
+  const viewport = window.visualViewport;
+  if (!field?.matches('[data-field-set]') || !viewport || window.innerWidth > 700) return;
+  const {offsetTop, height} = viewport;
   const rect = field.getBoundingClientRect();
-  if (rect.top < offsetTop || rect.bottom > offsetTop + height - 12) field.scrollIntoView({block: 'center'});
-});
+  const timer = root.querySelector('.rest-timer')?.getBoundingClientRect();
+  const visibleTop = Math.max(offsetTop, timer?.bottom ?? offsetTop);
+  if (rect.top < visibleTop + 6 || rect.bottom > offsetTop + height - 12) field.scrollIntoView({block: 'center'});
+}
+window.visualViewport?.addEventListener('resize', keepFocusedSetInSight);
 document.addEventListener('visibilitychange', () => {
   updateTimer();
   if (!document.hidden && state.page === 'today' && renderedDay !== localDate()) render();
